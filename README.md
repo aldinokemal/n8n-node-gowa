@@ -159,6 +159,10 @@ The credentials use HTTP Basic Authentication to connect to your GOWA API instan
 
 ## Usage
 
+For local development, run `npm run build` after changing a node or credential,
+then `npm run lint`. Run `npm run prepublishOnly` before publishing because it
+rebuilds the package and applies the publish-time lint rules.
+
 1. Set up your GOWA API server following the [official documentation](https://github.com/aldinokemal/go-whatsapp-web-multidevice)
 2. Configure the GOWA API credentials in n8n
 3. Add the GOWA node to your workflow
