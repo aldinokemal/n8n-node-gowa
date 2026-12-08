@@ -1,0 +1,250 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { NodeHelpers } = require('n8n-workflow');
+const { Gowa } = require('../dist/nodes/GOWA/Gowa.node.js');
+
+const node = new Gowa();
+const host = 'https://example.test/gowa';
+const channel = '993@newsletter';
+
+function resolve(typeVersion, parameters) {
+	return NodeHelpers.getNodeParameters(node.description.properties, parameters, true, false,
+		{ typeVersion }, node.description);
+}
+
+// Use n8n's parameter resolver so the version, visible fields and defaults match a saved workflow.
+async function run(typeVersion, inputs, send, continueOnFail = false, credentials = () => ({ hostUrl: host, deviceId: 'credential-device' })) {
+	const items = inputs.map((input) => resolve(typeVersion, input));
+	const [output] = await node.execute.call({
+		getNode: () => ({ name: 'GOWA', typeVersion }),
+		getInputData: () => inputs.map(() => ({ json: {} })),
+		getCredentials: async (_name, i) => credentials(i),
+		getNodeParameter: (key, i, fallback) => {
+			if (Object.hasOwn(items[i], key)) return items[i][key];
+			if (fallback !== undefined) return fallback;
+			assert.fail(`Missing parameter ${key} for ${items[i].operation} on version ${typeVersion}`);
+		},
+		continueOnFail: () => continueOnFail,
+		helpers: { requestWithAuthentication: async (credential, request, _options, i) => {
+			assert.equal(credential, 'goWhatsappApi');
+			assert.equal(request.method, 'GET');
+			assert.equal(request.json, true);
+			return send(request, i);
+		} },
+	});
+	return output.map(({ json }) => json);
+}
+
+const lists = [
+	['app', 'getDeviceInfo', '/app/devices'],
+	['device', 'listDevices', '/devices'],
+	['user', 'getMyGroups', '/user/my/groups'],
+	['user', 'getMyNewsletters', '/user/my/newsletters'],
+	['user', 'getMyContacts', '/user/my/contacts'],
+	['user', 'getMyDetailedContacts', '/user/my/contacts/detailed'],
+	['group', 'getGroupParticipants', '/group/participants', { groupId: '123@g.us' }],
+	['group', 'getParticipantRequests', '/group/participant-requests', { groupId: '123@g.us' }],
+	['chat', 'listChats', '/chats'],
+	['chat', 'getChatMessages', '/chat/123@g.us/messages', { chatJid: '123@g.us' }],
+	['send', 'listScheduledSends', '/send/schedules'],
+	['newsletter', 'listNewsletterLiveUpdates', '/newsletter/live-updates'],
+	['newsletter', 'searchNewsletterDirectory', '/newsletter/directory', { newsletterSearch: 'team' }, 'cursor'],
+	['newsletter', 'getNewsletterMessages', '/newsletter/messages', { newsletterId: channel }, 'before'],
+	['newsletter', 'getNewsletterMessageUpdates', '/newsletter/message-updates', { newsletterId: channel }, 'after'],
+];
+
+const envelope = (results) => ({ code: 'SUCCESS', message: 'OK', results });
+const records = Array.from({ length: 51 }, (_, i) => ({ server_id: 10 + 3 * i }));
+function offsetPage(rows, { limit, offset }, extra = {}) {
+	return envelope({ ...extra, data: rows.slice(offset, offset + limit), pagination: { limit, offset, total: rows.length } });
+}
+
+test('all list operations expose one page of 25 by default on v2, while v1 has no new controls', async (t) => {
+	for (const [resource, operation, path, fields, mode = 'offset'] of lists) {
+		await t.test(operation, async () => {
+			const params = { resource, operation, ...fields };
+			const v2 = resolve(2, params);
+			assert.equal(v2.pageSize, 25);
+			assert.equal(v2.returnAll, false);
+			assert.equal(v2.pageOffset, mode === 'offset' ? 0 : undefined);
+			const v1 = resolve(1, params);
+			for (const key of ['pageSize', 'returnAll', 'pageOffset']) {
+				assert.equal(v1[key], undefined);
+			}
+			for (const key of ['limit', 'offset', 'schedulePageSize', 'scheduleOffset', 'newsletterCount', 'newsletterDirectoryCount']) {
+				assert.equal(v2[key], undefined, `Legacy parameter ${key} visible for v2 ${operation}`);
+			}
+			const pageSizeField = node.description.properties.find((field) =>
+				field.name === 'pageSize' && NodeHelpers.displayParameter(params, field, { typeVersion: 2 }, node.description));
+			assert.equal(pageSizeField.typeOptions.maxValue, mode === 'cursor' ? 50 : 100);
+			let calls = 0;
+			let page;
+			const output = await run(2, [params], (request) => {
+				calls++;
+				assert.equal(decodeURIComponent(request.url), host + path);
+				const data = records.slice(0, 25);
+				if (mode === 'offset') {
+					assert.deepEqual([request.qs.limit, request.qs.offset], [25, 0]);
+					page = offsetPage(records, request.qs);
+				} else if (mode === 'cursor') {
+					assert.equal(request.qs.limit, 25);
+					page = envelope({ data, has_more: true, next_cursor: 'more' });
+				} else {
+					assert.equal(request.qs.count, 25);
+					page = envelope(mode === 'before' ? { data, next_before: 10 } : { data, next_after: data.at(-1).server_id });
+				}
+				return page;
+			});
+			assert.equal(calls, 1);
+			assert.deepEqual(output, [page]);
+		});
+	}
+});
+
+test('mutations and exports keep their operation-specific parameters', () => {
+	for (const params of [
+		{ resource: 'group', operation: 'exportGroupParticipants' },
+		{ resource: 'newsletter', operation: 'followNewsletter' },
+		{ resource: 'send', operation: 'sendText' },
+	]) {
+		const resolved = resolve(2, params);
+		assert.equal(resolved.returnAll, undefined);
+		assert.equal(resolved.pageSize, undefined);
+		assert.equal(resolved.pageOffset, undefined);
+	}
+});
+
+test('a saved v1 groups workflow and its full roster still work on GOWA v9', async () => {
+	const saved = JSON.parse('{"typeVersion":1,"parameters":{"resource":"user","operation":"getMyGroups","deviceIdOverride":"office"}}');
+	const legacy = envelope({ data: [{ JID: '123@g.us', Participants: [{ JID: '1@s.whatsapp.net' }] }] });
+	const output = await run(saved.typeVersion, [saved.parameters], (request) => {
+		assert.equal(request.qs?.limit, undefined);
+		assert.equal(request.headers['X-Device-Id'], 'office');
+		return legacy;
+	});
+	assert.deepEqual(output, [legacy]);
+	await assert.rejects(run(1, [saved.parameters], () => offsetPage(records, { limit: 25, offset: 0 })), /v9|upgrade/i);
+});
+
+test('saved v1 paged operations keep their explicit sizes and offsets on v9', async () => {
+	const saved = { resource: 'chat', operation: 'listChats', limit: 7, offset: 14, search: 'old', archiveFilter: 'false' };
+	const output = await run(1, [saved], ({ qs }) => {
+		assert.deepEqual(qs, { limit: 7, offset: 14, search: 'old', has_media: false, archived: 'false' });
+		return offsetPage(records, qs);
+	});
+	assert.deepEqual(output, [offsetPage(records, { limit: 7, offset: 14 })]);
+});
+
+test('all offset pages start at the specified offset and retain filters, scope and result context', async () => {
+	const offsets = [];
+	const output = await run(2, [{
+		resource: 'chat', operation: 'getChatMessages', chatJid: '123@g.us', deviceIdOverride: 'office',
+		search: 'invoice', mediaOnly: true, pageOffset: 1, returnAll: true,
+	}], (request) => {
+		const qs = request.qs;
+		assert.equal(qs.limit, 25);
+		assert.equal(qs.search, 'invoice');
+		assert.equal(qs.media_only, true);
+		assert.equal(request.headers['X-Device-Id'], 'office');
+		offsets.push(qs.offset);
+		return offsetPage(records, qs, { chat_info: { jid: '123@g.us' } });
+	});
+	assert.deepEqual(offsets, [1, 26]);
+	assert.deepEqual(output, [envelope({ data: records.slice(1), chat_info: { jid: '123@g.us' } })]);
+});
+
+test('directory reads empty intermediate pages by their opaque cursor, and rejects cycles', async () => {
+	const params = { resource: 'newsletter', operation: 'searchNewsletterDirectory', newsletterSearch: 'Team A', returnAll: true };
+	const tokens = [' abc+/=& ', 'continue'];
+	let hops = 0;
+	const output = await run(2, [params], ({ qs }) => {
+		assert.equal(qs.search_text, 'Team A');
+		assert.equal(qs.cursor, hops ? tokens[hops - 1] : undefined);
+		const i = hops++;
+		if (i === 2) return envelope({ data: [records[1]], has_more: false });
+		return envelope({ data: i === 0 ? [records[0]] : [], has_more: true, next_cursor: tokens[i] });
+	});
+	assert.deepEqual(output, [envelope({ data: records.slice(0, 2) })]);
+	assert.equal(hops, 3);
+	let calls = 0;
+	await assert.rejects(run(2, [params], () => {
+		assert.ok(++calls <= 3, 'must stop on a repeated cursor');
+		return envelope({ data: [], has_more: true, next_cursor: tokens[(calls - 1) % 2] });
+	}));
+	assert.equal(calls, 3);
+});
+
+test('history and counter updates traverse sparse IDs through short pages and keep since fixed', async () => {
+	for (const forward of [false, true]) {
+		const operation = forward ? 'getNewsletterMessageUpdates' : 'getNewsletterMessages';
+		const params = { resource: 'newsletter', operation, newsletterId: channel, newsletterBefore: 164,
+			newsletterAfter: 9, newsletterSince: 1000, returnAll: true, deviceIdOverride: 'second-slot' };
+		let calls = 0;
+		const expected = forward ? records : [...records].reverse();
+		const output = await run(2, [params], ({ qs, headers }) => {
+			assert.equal(qs.newsletter_id, channel);
+			assert.equal(qs.count, 25);
+			assert.equal(headers['X-Device-Id'], 'second-slot');
+			if (forward) assert.equal(qs.since, 1000);
+			const boundary = forward ? qs.after : qs.before;
+			if (calls === 0) assert.equal(boundary, forward ? 9 : 164);
+			// The source may return a short page with a valid continuation.
+			const data = expected.filter(({ server_id }) => forward ? server_id > boundary : server_id < boundary).slice(0, 17);
+			assert.ok(++calls <= 4, 'continuation must advance');
+			if (!data.length) return envelope({ data });
+			return envelope({ data, [forward ? 'next_after' : 'next_before']: data.at(-1).server_id });
+		});
+		assert.equal(calls, 4);
+		assert.deepEqual(output, [envelope({ data: expected })]);
+	}
+});
+
+test('a second-page failure cannot output page one, including when continueOnFail is enabled', async () => {
+	const bad = { resource: 'user', operation: 'getMyContacts', deviceIdOverride: 'office', returnAll: true };
+	const good = { ...bad, deviceIdOverride: 'other' };
+	const seen = [];
+	const send = ({ headers, qs }) => {
+		const device = headers['X-Device-Id'];
+		seen.push([device, qs.offset]);
+		if (device === 'office' && qs.offset === 25) throw new Error('fixture 503');
+		return offsetPage(device === 'office' ? records : [records[0]], qs);
+	};
+	await assert.rejects(run(2, [bad], send), /page 2/i);
+	assert.deepEqual(seen, [['office', 0], ['office', 25]]);
+	seen.length = 0;
+	const [failed, succeeded] = await run(2, [bad, good], send, true);
+	assert.deepEqual(Object.keys(failed), ['error']);
+	assert.match(failed.error, /page 2/i);
+	assert.deepEqual(succeeded, envelope({ data: [records[0]] }));
+	assert.deepEqual(seen, [['office', 0], ['office', 25], ['other', 0]]);
+});
+
+test('an HTTP 200 with a failed API envelope or non-advancing metadata cannot finish a partial list', async () => {
+	const params = { resource: 'device', operation: 'listDevices', returnAll: true };
+	for (const second of [
+		{ code: 'ERROR', message: 'bad response', results: null },
+		envelope({ data: [], pagination: { offset: 25, limit: 25, total: 26 } }),
+		offsetPage(records, { offset: 0, limit: 25 }),
+	]) {
+		let calls = 0;
+		await assert.rejects(run(2, [params], () => {
+			assert.ok(++calls <= 2, 'must reject the invalid second page');
+			return calls === 1 ? offsetPage(records, { limit: 25, offset: 0 }) : second;
+		}));
+		assert.equal(calls, 2);
+	}
+});
+
+test('each v2 input uses its own credential host and device for every authenticated page', async () => {
+	const input = { resource: 'user', operation: 'getMyContacts', returnAll: true };
+	const calls = [];
+	const credentials = (i) => ({ hostUrl: `https://server-${i}.example`, deviceId: `device-${i}` });
+	const output = await run(2, [input, input], (request, i) => {
+		assert.equal(request.url, credentials(i).hostUrl + '/user/my/contacts');
+		assert.equal(request.headers['X-Device-Id'], credentials(i).deviceId);
+		calls.push([i, request.qs.offset]);
+		return offsetPage(records.slice(0, 26), request.qs);
+	}, false, credentials);
+	assert.equal(output.length, 2);
+	assert.deepEqual(calls, [[0, 0], [0, 25], [1, 0], [1, 25]]);
+});

@@ -14,11 +14,14 @@ export function operationOptions(labels: Record<string, OperationLabel>): INodeP
 export function operationProperties(
 	resource: string,
 	operations: string[],
-	properties: Record<string, Omit<INodeProperties, 'name' | 'displayOptions'>>,
+	properties: Record<string, Omit<INodeProperties, 'name'>>,
 ): INodeProperties[] {
 	return Object.entries(properties).map(([name, property]) => ({
 		...property,
 		name,
-		displayOptions: { show: { resource: [resource], operation: operations } },
+		displayOptions: {
+			...property.displayOptions,
+			show: { ...property.displayOptions?.show, resource: [resource], operation: operations },
+		},
 	}));
 }

@@ -5,6 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 
 export const deviceOperations: INodeProperties[] = [
 	{
@@ -126,7 +127,7 @@ export const executeDeviceOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 
 	const requestOptions: RequestOptions = {
@@ -195,9 +196,8 @@ export const executeDeviceOperation: OperationExecutor = async function (
 			throw new NodeOperationError(this.getNode(), `Unknown device operation: ${operation}`);
 	}
 
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+	return requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		json: true,
 	});
-	return response;
 };

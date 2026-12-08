@@ -5,6 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 
 export const appOperations: INodeProperties[] = [
 	{
@@ -120,7 +121,7 @@ export const executeAppOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -187,10 +188,9 @@ export const executeAppOperation: OperationExecutor = async function (
 		};
 	}
 
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+	return requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		headers: deviceIdHeader,
 		json: true,
 	});
-	return response;
 };

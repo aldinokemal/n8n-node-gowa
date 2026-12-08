@@ -5,6 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
@@ -54,6 +55,7 @@ export const chatProperties: INodeProperties[] = [
 		type: 'number',
 		displayOptions: {
 			show: {
+				'@version': [1],
 				resource: ['chat'],
 				operation: ['listChats', 'getChatMessages'],
 			},
@@ -70,6 +72,7 @@ export const chatProperties: INodeProperties[] = [
 		type: 'number',
 		displayOptions: {
 			show: {
+				'@version': [1],
 				resource: ['chat'],
 				operation: ['listChats', 'getChatMessages'],
 			},
@@ -333,7 +336,7 @@ export const executeChatOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -348,8 +351,6 @@ export const executeChatOperation: OperationExecutor = async function (
 		case 'listChats': {
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/chats`;
 			requestOptions.qs = {
-				limit: this.getNodeParameter('limit', itemIndex),
-				offset: this.getNodeParameter('offset', itemIndex),
 				search: this.getNodeParameter('search', itemIndex),
 				has_media: this.getNodeParameter('hasMedia', itemIndex),
 			};
@@ -364,8 +365,6 @@ export const executeChatOperation: OperationExecutor = async function (
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/chat/${chatJidForMessages}/messages`;
 			const isFromMeValue = this.getNodeParameter('isFromMe', itemIndex);
 			requestOptions.qs = {
-				limit: this.getNodeParameter('limit', itemIndex),
-				offset: this.getNodeParameter('offset', itemIndex),
 				start_time: this.getNodeParameter('startTime', itemIndex),
 				end_time: this.getNodeParameter('endTime', itemIndex),
 				media_only: this.getNodeParameter('mediaOnly', itemIndex),
@@ -419,10 +418,14 @@ export const executeChatOperation: OperationExecutor = async function (
 			throw new NodeOperationError(this.getNode(), `Unknown chat operation: ${operation}`);
 	}
 
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+	if (this.getNode().typeVersion === 1 && (operation === 'listChats' || operation === 'getChatMessages')) {
+		requestOptions.qs.limit = this.getNodeParameter('limit', itemIndex);
+		requestOptions.qs.offset = this.getNodeParameter('offset', itemIndex);
+	}
+
+	return requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		headers: deviceIdHeader,
 		json: true,
 	});
-	return response;
 };

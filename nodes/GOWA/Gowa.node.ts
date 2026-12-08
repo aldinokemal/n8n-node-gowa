@@ -16,6 +16,7 @@ import { executeGroupOperation, groupOperations, groupProperties } from './group
 import { executeUserOperation, userOperations, userProperties } from './user.operations';
 import { executeChatOperation, chatOperations, chatProperties } from './chat.operations';
 import { executeNewsletterOperation, newsletterOperations, newsletterProperties } from './newsletter.operations';
+import { listProperties } from './list-properties';
 
 export class Gowa implements INodeType {
 	description: INodeTypeDescription = {
@@ -23,7 +24,8 @@ export class Gowa implements INodeType {
 		displayName: 'GOWA',
 		icon: 'file:gowa-icon.svg',
 		group: ['output'],
-		version: 1,
+		version: [1, 2],
+		defaultVersion: 2,
 		subtitle: '={{$parameter["resource"] + ": " + $parameter["operation"]}}',
 		description: 'Interact with Go WhatsApp Web MultiDevice API',
 		defaults: {
@@ -128,6 +130,7 @@ export class Gowa implements INodeType {
 			...chatProperties,
 			...newsletterOperations,
 			...newsletterProperties,
+			...listProperties,
 		],
 	};
 

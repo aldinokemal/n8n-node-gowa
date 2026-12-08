@@ -4,6 +4,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
@@ -102,6 +103,7 @@ export const newsletterProperties: INodeProperties[] = [
 	}),
 	...operationProperties('newsletter', ['getNewsletterMessages', 'getNewsletterMessageUpdates'], {
 		newsletterCount: {
+			displayOptions: { show: { '@version': [1] } },
 			displayName: 'Message Count',
 			type: 'number',
 			typeOptions: { minValue: 1, maxValue: 100, numberPrecision: 0 },
@@ -154,6 +156,7 @@ export const newsletterProperties: INodeProperties[] = [
 			description: 'Name or partial name of a public channel',
 		},
 		newsletterDirectoryCount: {
+			displayOptions: { show: { '@version': [1] } },
 			displayName: 'Result Count',
 			type: 'number',
 			typeOptions: { minValue: 1, maxValue: 50, numberPrecision: 0 },
@@ -174,7 +177,7 @@ export const executeNewsletterOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = String(credentials.hostUrl || 'http://localhost:3000').replace(/\/$/, '');
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -209,7 +212,6 @@ export const executeNewsletterOperation: OperationExecutor = async function (
 			requestOptions.url = `${baseUrl}/newsletter/messages`;
 			requestOptions.qs = {
 				newsletter_id: this.getNodeParameter('newsletterId', itemIndex),
-				count: this.getNodeParameter('newsletterCount', itemIndex),
 				...(before ? { before } : {}),
 			};
 			break;
@@ -220,7 +222,6 @@ export const executeNewsletterOperation: OperationExecutor = async function (
 			requestOptions.qs = {
 				newsletter_id: this.getNodeParameter('newsletterId', itemIndex),
 				after: this.getNodeParameter('newsletterAfter', itemIndex),
-				count: this.getNodeParameter('newsletterCount', itemIndex),
 				...(since ? { since } : {}),
 			};
 			break;
@@ -236,7 +237,6 @@ export const executeNewsletterOperation: OperationExecutor = async function (
 			requestOptions.url = `${baseUrl}/newsletter/directory`;
 			requestOptions.qs = {
 				search_text: this.getNodeParameter('newsletterSearch', itemIndex),
-				limit: this.getNodeParameter('newsletterDirectoryCount', itemIndex),
 				...(cursor ? { cursor } : {}),
 			};
 			break;
@@ -254,10 +254,17 @@ export const executeNewsletterOperation: OperationExecutor = async function (
 			throw new NodeOperationError(this.getNode(), `Unknown newsletter operation: ${operation}`);
 	}
 
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+	if (this.getNode().typeVersion === 1) {
+		if (operation === 'getNewsletterMessages' || operation === 'getNewsletterMessageUpdates') {
+			requestOptions.qs.count = this.getNodeParameter('newsletterCount', itemIndex);
+		} else if (operation === 'searchNewsletterDirectory') {
+			requestOptions.qs.limit = this.getNodeParameter('newsletterDirectoryCount', itemIndex);
+		}
+	}
+
+	return requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		headers: deviceIdHeader,
 		json: true,
 	});
-	return response;
 };

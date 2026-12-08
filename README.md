@@ -19,6 +19,30 @@ Existing workflows keep their resource and operation IDs. GOWA v9.10.0 has no ch
 [Credentials](#credentials)  
 [Usage](#usage)
 
+## List workflows on GOWA v9 and v10
+
+The node version is saved in the workflow as `typeVersion`. Existing version 1 nodes keep their v9 request parameters, defaults, and output. Newly added version 2 nodes support paginated GOWA v10 lists. Package releases and workflow node versions are independent.
+
+On version 2, each input item fetches one page of **25** by default. Set **Page Size** to 1–100 (1–50 for the newsletter directory). Enable **Ambil Semua Halaman** to collect every remaining page from the configured starting position. Device selection, filters, and credentials apply to every page. The node returns **one GOWA envelope per input item**. Read the rows from `$json.results.data`.
+
+| Operations | Starting position and continuation |
+| --- | --- |
+| Device info and registry, groups, contacts, detailed contacts, followed newsletters, group members and join requests, chats and chat messages, scheduled sends, active newsletter subscriptions | **Offset** defaults to 0. The next request skips the number of matching rows already read. |
+| Newsletter directory search | Start with an optional cursor. Each subsequent request uses the exact `next_cursor` returned by GOWA while `has_more` is true. |
+| Newsletter messages | Start from the latest messages or a **Before** server ID. Follow `next_before` through short pages until an empty page. |
+| Newsletter message updates | Set a positive **After** server ID. Follow `next_after` with the same optional **Since** timestamp throughout. |
+
+For example, with 26 registered devices, **Device → List Devices** returns 25 devices and the server's pagination metadata by default. With **Ambil Semua Halaman** enabled, the node fetches offsets 0 and 25 and returns all 26 in `results.data`. The combined envelope keeps operation-specific fields such as `chat_info`; page-only fields such as `pagination` or `next_cursor` apply only to single-page output. All-pages mode holds rows in memory until the read succeeds. The server reads current data on each request, so changes during traversal can affect the result.
+
+If a later request fails or a continuation repeats, the input item fails. With n8n configured to continue on error, that item returns an error instead of a partial list. Other input items can still complete independently.
+
+### Migrating a saved workflow
+
+1. Keep existing nodes on version 1 while their server runs v9. Before switching the server to v10, test a copy of the workflow with version 2 nodes on the v10 server.
+2. Copy any saved legacy limit, count, or offset into **Page Size** and **Offset** as applicable. Enable **Ambil Semua Halaman** for jobs that previously consumed a complete collection. Keep it disabled when the workflow manages continuation itself.
+3. Update expressions for the v10 data shape. For example, the registry moves from `$json.results` to `$json.results.data`. **Get My Groups** returns summaries on v10. A workflow that reads member phone numbers must select the group and use **Get Group Participants** or the existing CSV export.
+4. Verify the row count and downstream fields on a data set with more than 25 entries. A version 1 node expecting a complete v9 collection reports a migration error if it receives a v10 offset page.
+
 ## Installation
 
 ### Option 1: Install from npm (Recommended)

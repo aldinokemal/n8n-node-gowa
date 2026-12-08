@@ -5,6 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
@@ -602,6 +603,7 @@ export const sendProperties: INodeProperties[] = [
 			description: 'Search scheduled messages by recipient or summary',
 		},
 		schedulePageSize: {
+			displayOptions: { show: { '@version': [1] } },
 			displayName: 'Page Size',
 			type: 'number',
 			typeOptions: { minValue: 1, maxValue: 100, numberPrecision: 0 },
@@ -609,6 +611,7 @@ export const sendProperties: INodeProperties[] = [
 			description: 'Maximum number of schedules to return',
 		},
 		scheduleOffset: {
+			displayOptions: { show: { '@version': [1] } },
 			displayName: 'Offset',
 			type: 'number',
 			typeOptions: { minValue: 0, numberPrecision: 0 },
@@ -764,7 +767,7 @@ export const executeSendOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -777,15 +780,17 @@ export const executeSendOperation: OperationExecutor = async function (
 	// Schedule operations do not have a recipient field.
 	switch (operation) {
 		case 'listScheduledSends':
-			return this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			return requestOperation.call(this, itemIndex, operation, {
 				method: 'GET',
 				url: `${baseUrl.replace(/\/$/, '')}/send/schedules`,
 				headers: deviceIdHeader,
 				qs: {
 					status: this.getNodeParameter('scheduleStatus', itemIndex, ''),
 					search: this.getNodeParameter('scheduleSearch', itemIndex, ''),
-					limit: this.getNodeParameter('schedulePageSize', itemIndex),
-					offset: this.getNodeParameter('scheduleOffset', itemIndex),
+					...(this.getNode().typeVersion === 1 && {
+						limit: this.getNodeParameter('schedulePageSize', itemIndex),
+						offset: this.getNodeParameter('scheduleOffset', itemIndex),
+					}),
 				},
 				json: true,
 			});
