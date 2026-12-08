@@ -2,12 +2,13 @@
 
 This repository is an n8n community node. Read the relevant node, credential,
 and README sections for the requested operation; do not inspect every resource
-before a focused change.
+before a focused change. Update this guide when workflow versioning, paging
+behavior or package checks change.
 
 ## Contracts
 
 - Preserve n8n resource/operation names, credential property names, binary input
-  behavior, and the GOWA v8 device-scoping contract. A node-level Device ID may
+  behavior, and device scoping. A node-level Device ID may
   override the credential value per item where the UI exposes that option.
 - Keep API paths and request fields aligned with the GOWA OpenAPI contract. Update
   the README when a user-visible operation or credential changes.
@@ -15,12 +16,27 @@ before a focused change.
   build and should not be hand-edited. Keep credentials and message contents out
   of logs and error text.
 
+## Versioned list operations
+
+Workflow `typeVersion` selects the node contract. Preserve version 1's saved
+parameters, v9 defaults and output shape. Version 2 uses the operation map in
+[versioned-list.ts](nodes/GOWA/versioned-list.ts) and pagination controls in
+[list-properties.ts](nodes/GOWA/list-properties.ts). Keep UI visibility and
+execution tied to the same operations.
+
+Version 2 requests one page of 25 by default. **Ambil Semua Halaman** collects
+the remaining pages from the configured position, using the same input item's
+credentials, device and filters. [pagination.ts](nodes/GOWA/pagination.ts)
+returns one envelope only after all requested pages succeed. A failed second
+page must fail that item; with `continueOnFail`, return an error item without
+partial rows. Exercise both workflow versions using [the pagination tests](tests/pagination.test.cjs).
+
 ## Checks
 
 Run from the repository root and select checks proportionate to the change:
 
 ```sh
-npm run build
+npm test
 npm run lint
 npm run prepublishOnly
 ```
