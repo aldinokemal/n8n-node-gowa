@@ -64,7 +64,7 @@ function nextMessageId(
 
 /** Each input item publishes one envelope, only after its requested pages succeed. */
 export async function requestList(
-	this: IExecuteFunctions, itemIndex: number, mode: ListMode, options: IRequestOptions,
+	this: IExecuteFunctions, itemIndex: number, mode: ListMode, options: IRequestOptions, minSize = 1,
 ) {
 	const returnAll = this.getNodeParameter('returnAll', itemIndex, false) === true;
 	const qs = { ...options.qs };
@@ -72,8 +72,8 @@ export async function requestList(
 	const size = qs[sizeKey] === undefined ? 25 : qs[sizeKey];
 	const maxSize = mode === 'directory' ? 50 : 100;
 	if (options.method !== 'GET') throw new NodeOperationError(this.getNode(), 'Pagination requires a GET request', { itemIndex });
-	if (!isInteger(size, 1) || size > maxSize) {
-		throw new NodeOperationError(this.getNode(), `Page Size must be an integer between 1 and ${maxSize}`, { itemIndex });
+	if (!isInteger(size, minSize) || size > maxSize) {
+		throw new NodeOperationError(this.getNode(), `Page Size must be an integer between ${minSize} and ${maxSize}`, { itemIndex });
 	}
 	qs[sizeKey] = size;
 	if ((mode === 'before' && qs.before !== undefined && !isInteger(qs.before, 0)) ||
@@ -104,7 +104,7 @@ export async function requestList(
 			throw new NodeOperationError(this.getNode(), `GOWA list request failed on page ${pageNumber}${suffix}`, { itemIndex });
 		}
 		if (!isRecord(envelope) || envelope.code !== 'SUCCESS' || !isRecord(envelope.results) ||
-			!Array.isArray(envelope.results.data) || envelope.results.data.length > size || !envelope.results.data.every(isRecord)) {
+			!Array.isArray(envelope.results.data) || (size > 0 && envelope.results.data.length > size) || !envelope.results.data.every(isRecord)) {
 			throw new NodeOperationError(this.getNode(), `Expected a successful GOWA v10 list response on page ${pageNumber}`, { itemIndex });
 		}
 

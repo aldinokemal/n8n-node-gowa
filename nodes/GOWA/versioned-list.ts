@@ -25,6 +25,11 @@ export const listOperations = {
 const modes = new Map<string, ListMode>(Object.values(listOperations).flatMap(Object.entries));
 const pagedInV9 = new Set(['listChats', 'getChatMessages', 'listScheduledSends']);
 
+/** Offset lists GOWA returns whole when the size is 0; the others are database pages. */
+export function isCompleteList(operation: string): boolean {
+	return modes.get(operation) === 'offset' && !pagedInV9.has(operation);
+}
+
 // Resolve the host and device with the same input item used to authenticate every page.
 export function getOperationCredentials(this: IExecuteFunctions, operation: string, itemIndex: number) {
 	const paginated = modes.has(operation) && this.getNode().typeVersion >= 2;
@@ -40,7 +45,7 @@ export async function requestOperation(
 	const mode = modes.get(operation);
 	if (!mode || this.getNode().typeVersion < 2) {
 		const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', options);
-		if (mode === 'offset' && !pagedInV9.has(operation) && response?.results?.pagination) {
+		if (isCompleteList(operation) && response?.results?.pagination) {
 			throw new NodeOperationError(this.getNode(),
 				'This workflow expects the complete GOWA v9 list. Upgrade this node to version 2 and review the v10 output fields before running it again.',
 				{ itemIndex });
@@ -49,9 +54,10 @@ export async function requestOperation(
 	}
 
 	const sizeKey = mode === 'before' || mode === 'after' ? 'count' : 'limit';
-	const qs = { ...options.qs, [sizeKey]: this.getNodeParameter('pageSize', itemIndex, 25) as number };
+	const complete = isCompleteList(operation);
+	const qs = { ...options.qs, [sizeKey]: this.getNodeParameter('pageSize', itemIndex, complete ? 0 : 25) as number };
 	if (mode === 'offset') {
 		qs.offset = this.getNodeParameter('pageOffset', itemIndex, 0) as number;
 	}
-	return requestList.call(this, itemIndex, mode, { ...options, qs });
+	return requestList.call(this, itemIndex, mode, { ...options, qs }, complete ? 0 : 1);
 }

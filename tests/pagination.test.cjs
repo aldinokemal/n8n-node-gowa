@@ -35,6 +35,8 @@ async function run(typeVersion, inputs, send, continueOnFail = false, credential
 	return output.map(({ json }) => json);
 }
 
+const completeLists = new Set(['getDeviceInfo', 'listDevices', 'getMyGroups', 'getMyNewsletters', 'getMyContacts',
+	'getMyDetailedContacts', 'getGroupParticipants', 'getParticipantRequests', 'listNewsletterLiveUpdates']);
 const lists = [
 	['app', 'getDeviceInfo', '/app/devices'],
 	['device', 'listDevices', '/devices'],
@@ -56,15 +58,17 @@ const lists = [
 const envelope = (results) => ({ code: 'SUCCESS', message: 'OK', results });
 const records = Array.from({ length: 51 }, (_, i) => ({ server_id: 10 + 3 * i }));
 function offsetPage(rows, { limit, offset }, extra = {}) {
-	return envelope({ ...extra, data: rows.slice(offset, offset + limit), pagination: { limit, offset, total: rows.length } });
+	const end = limit === 0 ? rows.length : offset + limit; // limit 0 returns every remaining row
+	return envelope({ ...extra, data: rows.slice(offset, end), pagination: { limit, offset, total: rows.length } });
 }
 
-test('all list operations expose one page of 25 by default on v2, while v1 has no new controls', async (t) => {
+test('complete lists read every item and other lists one page of 25 by default on v2, while v1 has no new controls', async (t) => {
 	for (const [resource, operation, path, fields, mode = 'offset'] of lists) {
 		await t.test(operation, async () => {
 			const params = { resource, operation, ...fields };
 			const v2 = resolve(2, params);
-			assert.equal(v2.pageSize, 25);
+			const size = completeLists.has(operation) ? 0 : 25;
+			assert.equal(v2.pageSize, size);
 			assert.equal(v2.returnAll, false);
 			assert.equal(v2.pageOffset, mode === 'offset' ? 0 : undefined);
 			const v1 = resolve(1, params);
@@ -84,7 +88,7 @@ test('all list operations expose one page of 25 by default on v2, while v1 has n
 				assert.equal(decodeURIComponent(request.url), host + path);
 				const data = records.slice(0, 25);
 				if (mode === 'offset') {
-					assert.deepEqual([request.qs.limit, request.qs.offset], [25, 0]);
+					assert.deepEqual([request.qs.limit, request.qs.offset], [size, 0]);
 					page = offsetPage(records, request.qs);
 				} else if (mode === 'cursor') {
 					assert.equal(request.qs.limit, 25);
@@ -200,7 +204,7 @@ test('history and counter updates traverse sparse IDs through short pages and ke
 });
 
 test('a second-page failure cannot output page one, including when continueOnFail is enabled', async () => {
-	const bad = { resource: 'user', operation: 'getMyContacts', deviceIdOverride: 'office', returnAll: true };
+	const bad = { resource: 'user', operation: 'getMyContacts', deviceIdOverride: 'office', pageSize: 25, returnAll: true };
 	const good = { ...bad, deviceIdOverride: 'other' };
 	const seen = [];
 	const send = ({ headers, qs }) => {
@@ -220,7 +224,7 @@ test('a second-page failure cannot output page one, including when continueOnFai
 });
 
 test('an HTTP 200 with a failed API envelope or non-advancing metadata cannot finish a partial list', async () => {
-	const params = { resource: 'device', operation: 'listDevices', returnAll: true };
+	const params = { resource: 'device', operation: 'listDevices', pageSize: 25, returnAll: true };
 	for (const second of [
 		{ code: 'ERROR', message: 'bad response', results: null },
 		envelope({ data: [], pagination: { offset: 25, limit: 25, total: 26 } }),
@@ -236,7 +240,7 @@ test('an HTTP 200 with a failed API envelope or non-advancing metadata cannot fi
 });
 
 test('each v2 input uses its own credential host and device for every authenticated page', async () => {
-	const input = { resource: 'user', operation: 'getMyContacts', returnAll: true };
+	const input = { resource: 'user', operation: 'getMyContacts', pageSize: 25, returnAll: true };
 	const calls = [];
 	const credentials = (i) => ({ hostUrl: `https://server-${i}.example`, deviceId: `device-${i}` });
 	const output = await run(2, [input, input], (request, i) => {
