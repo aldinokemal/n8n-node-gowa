@@ -83,6 +83,7 @@ This node supports the following operations:
 - **Logout Device** - Logout a specific device from WhatsApp
 - **Reconnect Device** - Reconnect a specific device to WhatsApp
 - **Get Device Status** - Get connection status of a specific device
+- **Get Device Proxy / Set Device Proxy / Check Device Proxy** - (Node version 2, GOWA v10) Read, set, or test a device's own proxy. **Add Device** also accepts an optional **Proxy URL** on version 2. An empty **Proxy URL** in **Set Device Proxy** returns the device to the server's `WHATSAPP_PROXY`; in **Check Device Proxy** it tests the device's current proxy. GOWA masks proxy credentials in its responses.
 
 ### Send Messages
 
@@ -97,6 +98,8 @@ This node supports the following operations:
 - **Send Poll** - Send polls with multiple options
 - **Send Chat Presence** - Send typing indicator (start/stop)
 - **Send Presence** - Send presence status (available/unavailable)
+
+On node version 2 with GOWA v10, text, link, media, sticker, contact, location, poll, and interactive sends accept an optional **Idempotency Key**. See [Retry sends safely](#example-retry-sends-safely).
 
 ### Message Management
 
@@ -209,6 +212,10 @@ rebuilds the package and applies the publish-time lint rules.
 4. Execute the node and use the returned schedule ID to look up, pause, resume, or cancel the send
 
 GOWA v9.10.0 does not deduplicate repeated schedule creation or message forwarding requests. Leave n8n's **Retry On Fail** disabled for these operations. After a timeout, check **List Scheduled Sends** or the destination chat before retrying.
+
+### Example: Retry Sends Safely
+
+On node version 2 with GOWA v10, set **Idempotency Key** on a send operation, for example to an order ID from the input data or the expression `{{ $execution.id }}-{{ $itemIndex }}`. The node sends it as the `Idempotency-Key` header. When GOWA receives the same key again for the same account, it returns the first send's `message_id` instead of sending another message, so n8n's **Retry On Fail** cannot deliver duplicates. The key must be 1-255 printable ASCII characters. GOWA remembers keys for 24 hours, or longer with chat storage enabled. Media is uploaded again before a repeat is answered. The key does not apply when **Scheduled At** is set: each request creates a new schedule.
 
 ### Example: Send a Selection List
 

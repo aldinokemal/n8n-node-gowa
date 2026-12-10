@@ -9,6 +9,17 @@ import { getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
+// Adds the Idempotency-Key header to an immediate send when the field is set.
+function sendHeaders(context: IExecuteFunctions, itemIndex: number, headers: Record<string, string>) {
+	const key = context.getNodeParameter('idempotencyKey', itemIndex, '') as string;
+	if (!key) return headers;
+	if (!/^[\x20-\x7e]{1,255}$/.test(key)) {
+		throw new NodeOperationError(context.getNode(),
+			'Idempotency Key must be 1-255 printable ASCII characters', { itemIndex });
+	}
+	return { ...headers, 'Idempotency-Key': key };
+}
+
 export const sendOperations: INodeProperties[] = [
 	{
 		displayName: 'Operation',
@@ -540,6 +551,25 @@ export const sendProperties: INodeProperties[] = [
 		default: 0,
 		description: 'Disappearing message duration in seconds (0 = no expiry)',
 	},
+	...operationProperties('send', [
+		'sendText',
+		'sendContact',
+		'sendLink',
+		'sendLocation',
+		'sendPoll',
+		'sendMedia',
+		'sendSticker',
+		'sendInteractive',
+	], {
+		idempotencyKey: {
+			displayOptions: { show: { '@version': [2] } },
+			displayName: 'Idempotency Key',
+			type: 'string',
+			default: '',
+			placeholder: 'order-1042-confirmation',
+			description: 'Optional key of 1-255 printable ASCII characters, sent as the Idempotency-Key header. Repeating a send with the same key returns the first message_id instead of sending again, so n8n retries do not send duplicates. Use an expression such as {{ $execution.id }}-{{ $itemIndex }} or an ID from the input data. Not applied when Scheduled At is set.',
+		},
+	}),
 	...operationProperties('send', ['sendText'], {
 		mentions: {
 			displayName: 'Mentions',
@@ -711,7 +741,7 @@ async function handleFileUpload(this: IExecuteFunctions, endpoint: string, fileP
 	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
 		method: 'POST' as IHttpRequestMethods,
 		url: fullUrl,
-		headers: deviceIdHeader,
+		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		formData,
 	});
 	return JSON.parse(response);
@@ -756,7 +786,7 @@ async function handleStickerUpload(
 	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
 		method: 'POST' as IHttpRequestMethods,
 		url: fullUrl,
-		headers: deviceIdHeader,
+		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		formData,
 	});
 	return JSON.parse(response);
@@ -999,7 +1029,7 @@ export const executeSendOperation: OperationExecutor = async function (
 
 	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
 		...requestOptions,
-		headers: deviceIdHeader,
+		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		json: true,
 	});
 	return response;

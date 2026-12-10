@@ -31,6 +31,11 @@ returns one envelope only after all requested pages succeed. A failed second
 page must fail that item; with `continueOnFail`, return an error item without
 partial rows. Exercise both workflow versions using [the pagination tests](tests/pagination.test.cjs).
 
+Fields and operations that need a GOWA v10 server show only on version 2 through
+`'@version': [2]`. The device **Operation** dropdown is declared once per version in
+[device.operations.ts](nodes/GOWA/device.operations.ts) so version 1 keeps the v9
+list; [the v10 feature tests](tests/v10-features.test.cjs) cover both versions.
+
 ## Checks
 
 Run from the repository root and select checks proportionate to the change:
