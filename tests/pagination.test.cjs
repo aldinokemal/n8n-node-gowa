@@ -68,18 +68,22 @@ test('complete lists read every item and other lists one page of 25 by default o
 			const params = { resource, operation, ...fields };
 			const v2 = resolve(2, params);
 			const size = completeLists.has(operation) ? 0 : 25;
-			assert.equal(v2.pageSize, size);
+			const sizeName = completeLists.has(operation) ? 'completePageSize' : mode === 'cursor' ? 'directoryPageSize' : 'pageSize';
+			assert.equal(v2[sizeName], size);
+			for (const other of ['pageSize', 'completePageSize', 'directoryPageSize'].filter((name) => name !== sizeName)) {
+				assert.equal(v2[other], undefined, `${other} visible for ${operation}`);
+			}
 			assert.equal(v2.returnAll, false);
 			assert.equal(v2.pageOffset, mode === 'offset' ? 0 : undefined);
 			const v1 = resolve(1, params);
-			for (const key of ['pageSize', 'returnAll', 'pageOffset']) {
+			for (const key of ['pageSize', 'completePageSize', 'directoryPageSize', 'returnAll', 'pageOffset']) {
 				assert.equal(v1[key], undefined);
 			}
 			for (const key of ['limit', 'offset', 'schedulePageSize', 'scheduleOffset', 'newsletterCount', 'newsletterDirectoryCount']) {
 				assert.equal(v2[key], undefined, `Legacy parameter ${key} visible for v2 ${operation}`);
 			}
 			const pageSizeField = node.description.properties.find((field) =>
-				field.name === 'pageSize' && NodeHelpers.displayParameter(params, field, { typeVersion: 2 }, node.description));
+				field.name === sizeName && NodeHelpers.displayParameter(params, field, { typeVersion: 2 }, node.description));
 			assert.equal(pageSizeField.typeOptions.maxValue, mode === 'cursor' ? 50 : 100);
 			let calls = 0;
 			let page;
@@ -204,7 +208,7 @@ test('history and counter updates traverse sparse IDs through short pages and ke
 });
 
 test('a second-page failure cannot output page one, including when continueOnFail is enabled', async () => {
-	const bad = { resource: 'user', operation: 'getMyContacts', deviceIdOverride: 'office', pageSize: 25, returnAll: true };
+	const bad = { resource: 'user', operation: 'getMyContacts', deviceIdOverride: 'office', completePageSize: 25, returnAll: true };
 	const good = { ...bad, deviceIdOverride: 'other' };
 	const seen = [];
 	const send = ({ headers, qs }) => {
@@ -224,7 +228,7 @@ test('a second-page failure cannot output page one, including when continueOnFai
 });
 
 test('an HTTP 200 with a failed API envelope or non-advancing metadata cannot finish a partial list', async () => {
-	const params = { resource: 'device', operation: 'listDevices', pageSize: 25, returnAll: true };
+	const params = { resource: 'device', operation: 'listDevices', completePageSize: 25, returnAll: true };
 	for (const second of [
 		{ code: 'ERROR', message: 'bad response', results: null },
 		envelope({ data: [], pagination: { offset: 25, limit: 25, total: 26 } }),
@@ -240,7 +244,7 @@ test('an HTTP 200 with a failed API envelope or non-advancing metadata cannot fi
 });
 
 test('each v2 input uses its own credential host and device for every authenticated page', async () => {
-	const input = { resource: 'user', operation: 'getMyContacts', pageSize: 25, returnAll: true };
+	const input = { resource: 'user', operation: 'getMyContacts', completePageSize: 25, returnAll: true };
 	const calls = [];
 	const credentials = (i) => ({ hostUrl: `https://server-${i}.example`, deviceId: `device-${i}` });
 	const output = await run(2, [input, input], (request, i) => {
@@ -293,4 +297,20 @@ test('a failed v2 list request keeps GOWA\'s reason', async () => {
 		statusCode: 400, error: { code: 'BAD_REQUEST', message: 'group not found' },
 	});
 	await assert.rejects(run(2, [params], () => { throw failure; }), /page 1 \(HTTP 400\): group not found/);
+});
+
+test('switching operations never carries a page size into a list with a different range', () => {
+	const paged = resolve(2, { resource: 'chat', operation: 'listChats', pageSize: 80 });
+	assert.equal(paged.pageSize, 80);
+	const complete = resolve(2, { ...paged, resource: 'user', operation: 'getMyContacts' });
+	assert.equal(complete.completePageSize, 0);
+	const directory = resolve(2, { ...paged, resource: 'newsletter', operation: 'searchNewsletterDirectory', newsletterSearch: 'team' });
+	assert.equal(directory.directoryPageSize, 25);
+});
+
+test('directory traversal stops after a long run of empty pages', async () => {
+	const params = { resource: 'newsletter', operation: 'searchNewsletterDirectory', newsletterSearch: 'team', returnAll: true };
+	let calls = 0;
+	await assert.rejects(run(2, [params], () => envelope({ data: [], has_more: true, next_cursor: `c${++calls}` })), /empty directory pages/);
+	assert.equal(calls, 21);
 });

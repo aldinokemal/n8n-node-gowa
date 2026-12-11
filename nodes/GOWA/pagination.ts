@@ -86,6 +86,9 @@ export async function requestList(
 	}
 
 	const rows: unknown[] = [];
+	// A directory that keeps answering has_more with empty pages would never end.
+	const maxEmptyDirectoryPages = 20;
+	let emptyDirectoryPages = 0;
 	const cursors = new Set<string>();
 	if (typeof qs.cursor === 'string') cursors.add(qs.cursor);
 	let aggregate: Record<string, unknown> | undefined;
@@ -132,6 +135,13 @@ export async function requestList(
 			throw new NodeOperationError(this.getNode(), `Invalid GOWA page ${pageNumber}: ${error.message}`, { itemIndex });
 		}
 
+		if (mode === 'directory') {
+			emptyDirectoryPages = result.data.length === 0 ? emptyDirectoryPages + 1 : 0;
+			if (emptyDirectoryPages > maxEmptyDirectoryPages) {
+				throw new NodeOperationError(this.getNode(),
+					`GOWA returned ${maxEmptyDirectoryPages} empty directory pages in a row; stopping`, { itemIndex });
+			}
+		}
 		if (!returnAll) return envelope;
 		if (!aggregate) {
 			const results: Record<string, unknown> = { ...result, data: rows };

@@ -30,6 +30,16 @@ export function isCompleteList(operation: string): boolean {
 	return modes.get(operation) === 'offset' && !pagedInV9.has(operation);
 }
 
+/**
+ * Each size range has its own parameter name. n8n keeps a field's value when the
+ * operation changes, so a shared name would carry 25 into a complete list (silently
+ * truncating it) or 0 into a paged one (failing validation).
+ */
+export function pageSizeParameter(operation: string): string {
+	if (isCompleteList(operation)) return 'completePageSize';
+	return modes.get(operation) === 'directory' ? 'directoryPageSize' : 'pageSize';
+}
+
 // Resolve the host and device with the same input item used to authenticate every page.
 export function getOperationCredentials(this: IExecuteFunctions, operation: string, itemIndex: number) {
 	const paginated = modes.has(operation) && this.getNode().typeVersion >= 2;
@@ -55,7 +65,7 @@ export async function requestOperation(
 
 	const sizeKey = mode === 'before' || mode === 'after' ? 'count' : 'limit';
 	const complete = isCompleteList(operation);
-	const qs = { ...options.qs, [sizeKey]: this.getNodeParameter('pageSize', itemIndex, complete ? 0 : 25) as number };
+	const qs = { ...options.qs, [sizeKey]: this.getNodeParameter(pageSizeParameter(operation), itemIndex, complete ? 0 : 25) as number };
 	if (mode === 'offset') {
 		qs.offset = this.getNodeParameter('pageOffset', itemIndex, 0) as number;
 	}

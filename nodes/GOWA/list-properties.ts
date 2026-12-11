@@ -1,6 +1,6 @@
 import type { INodeProperties } from 'n8n-workflow';
 
-import { isCompleteList, listOperations } from './versioned-list';
+import { isCompleteList, listOperations, pageSizeParameter } from './versioned-list';
 
 export const listProperties: INodeProperties[] = Object.entries(listOperations).flatMap(
 	([resource, operations]) => {
@@ -23,7 +23,7 @@ export const listProperties: INodeProperties[] = Object.entries(listOperations).
 		if (complete.length > 0) {
 			fields.push({
 				displayName: 'Page Size',
-				name: 'pageSize',
+				name: pageSizeParameter(complete[0][0]),
 				type: 'number',
 				typeOptions: { minValue: 0, maxValue: 100, numberPrecision: 0 },
 				default: 0,
@@ -36,7 +36,7 @@ export const listProperties: INodeProperties[] = Object.entries(listOperations).
 			if (names.length === 0) continue;
 			fields.push({
 				displayName: 'Page Size',
-				name: 'pageSize',
+				name: pageSizeParameter(names[0][0]),
 				type: 'number',
 				typeOptions: { minValue: 1, maxValue: maximum, numberPrecision: 0 },
 				default: 25,
