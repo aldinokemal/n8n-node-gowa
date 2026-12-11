@@ -8,9 +8,9 @@ This is an n8n community node for [GOWA (Go WhatsApp Web MultiDevice)](https://g
 
 GOWA provides a comprehensive WhatsApp Web API implementation written in Go, supporting multi-device functionality and extensive WhatsApp features.
 
-**Version 4.0.0 targets [GOWA v9.10.0](https://github.com/aldinokemal/go-whatsapp-web-multidevice/releases/tag/v9.10.0).** Use the 3.x series for GOWA v8.
+**Use node version 2 for GOWA v10 and node version 1 for GOWA v9.** Use the 3.x package series for GOWA v8.
 
-Existing workflows keep their resource and operation IDs. GOWA v9.10.0 has no chat label endpoint, so **Label Chat** remains available for servers that expose that endpoint. Update workflows that use it before switching their GOWA server to v9.10.0.
+Existing version 1 workflows keep their resource and operation IDs. **Label Chat** requires a custom server and is available only on version 1. Remove that operation before migrating to v10.
 
 [n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/reference/license/) workflow automation platform.
 
@@ -65,13 +65,13 @@ This node supports the following operations:
 
 ### App Management
 
-On node version 2 these operations call GOWA v10's device routes (`/devices/{device_id}/login`, `/logout`, `/reconnect`, `/status`, and `GET /devices` for **Get Device Info**), so they need a **Device ID** on the node or the credential. Version 1 keeps the v9 `/app/...` routes, which GOWA v10 no longer serves.
+On node version 2, login, logout, reconnect, and status calls use `/devices/{device_id}/...`. Set a **Device ID** on the node or the credential for those operations. Both pairing-code operations send the phone number in the JSON body. **Get Device Info** lists the registry through `GET /devices` and needs no device ID. Version 1 retains the v9 `/app/...` routes.
 
 - **Get Connection Status** - Check whether the WhatsApp client is connected and logged in
-- **Get Device Info** - Get device information
+- **Get Device Info** - List registered devices on v10 or WhatsApp sessions on v9
 - **Login** - Login to WhatsApp server with QR code
 - **Login with Code** - Login with pairing code
-- **Logout** - Remove database and logout
+- **Logout** - Disconnect the WhatsApp account and keep the device slot for pairing
 - **Reconnect** - Reconnect to WhatsApp Web
 
 ### Device Management
@@ -112,7 +112,7 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 - **Update Message** - Edit text, including an optional link preview, or update an image or document caption
 - **Read Message** - Mark message as read
 - **Mark as Played** - Send a played receipt for an incoming voice note or audio message
-- **Forward Message** - Forward a stored message by ID to the destination phone number or group
+- **Forward Message** - Forward a stored message by ID to the destination phone number or group. Version 2 supports [Idempotency Key](#example-retry-sends-safely).
 - **Star Message** - Star a message
 - **Unstar Message** - Unstar a message
 
@@ -149,7 +149,7 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 - **Archive Chat** - Archive or unarchive a chat
 - **Request Chat History** - Ask the paired phone to sync older messages asynchronously. After they arrive, retrieve them with **Get Chat Messages**.
 - **Get Chat Messages** - Retrieve messages from a specific chat
-- **Label Chat** - Apply or remove a label from a chat conversation
+- **Label Chat** - Apply or remove a chat label on a custom server with the legacy endpoint (version 1 only)
 - **Pin Chat** - Pin or unpin a chat in the conversation list
 - **Set Disappearing Timer** - Set or disable disappearing messages for a chat
 
@@ -217,7 +217,10 @@ GOWA v9.10.0 does not deduplicate repeated schedule creation or message forwardi
 
 ### Example: Retry Sends Safely
 
-On node version 2 with GOWA v10, set **Idempotency Key** on a send operation, for example to an order ID from the input data or the expression `{{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}`. Include `$runIndex`: inside a loop the node runs several times in one execution, and every run starts at item 0. The node sends it as the `Idempotency-Key` header. When GOWA receives the same key again for the same account, it returns the first send's `message_id` instead of sending another message, so n8n's **Retry On Fail** cannot deliver duplicates. The key must be 1-255 printable ASCII characters. GOWA remembers keys for 24 hours, or longer with chat storage enabled. Media is uploaded again before a repeat is answered. The key does not apply when **Scheduled At** is set: each request creates a new schedule.
+On node version 2 with GOWA v10, set **Idempotency Key** on a send or forward operation. Choose a unique key of 1–255 printable ASCII characters for each intended send and keep it unchanged on retries. Use an order ID from the input data or `{{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}`. Include `$runIndex` because each loop iteration starts at item 0. The node sends the key in the `Idempotency-Key` header.
+
+- For immediate sends, GOWA reuses the first successful `message_id` for that WhatsApp account. GOWA caches results for up to 24 hours and can also recover them from chat storage. A retry can still upload media again.
+- When **Scheduled At** is set, GOWA returns the existing schedule for the same device slot and key while the schedule record exists. Use a new key to schedule another send, even when only the time changes.
 
 ### Example: Send a Selection List
 

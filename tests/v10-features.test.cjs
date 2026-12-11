@@ -46,6 +46,7 @@ const sends = [
 	{ resource: 'send', operation: 'sendSticker', phoneNumber: phone, stickerSource: 'url', stickerUrl: 'https://example.com/s.png' },
 	{ resource: 'send', operation: 'sendMedia', phoneNumber: phone, mediaType: 'image' },
 	{ resource: 'send', operation: 'sendSticker', phoneNumber: phone },
+	{ resource: 'message', operation: 'forwardMessage', phoneOrGroupId: phone, messageId: 'MSG1' },
 ];
 
 test('v2 sends carry the Idempotency-Key header only when a key is set', async () => {
@@ -93,8 +94,32 @@ test('device proxy operations use the v10 routes and are hidden on v1', async ()
 	assert.equal(operations(1).length, operations(2).length - 3);
 });
 
-test('a scheduled v2 send never carries the Idempotency-Key header', async () => {
+test('a scheduled v2 send carries the Idempotency-Key header', async () => {
 	const scheduled = await request(2, { ...sends[0], scheduledAt: '2027-01-01T09:00:00Z', idempotencyKey: 'order-1042' });
 	assert.equal(scheduled.body.scheduled_at, '2027-01-01T09:00:00Z');
-	assert.equal(scheduled.headers['Idempotency-Key'], undefined);
+	assert.equal(scheduled.headers['Idempotency-Key'], 'order-1042');
+});
+
+test('device pairing keeps phone numbers out of the URL on v2', async () => {
+	const input = { resource: 'device', operation: 'loginDeviceWithCode', deviceId: 'office', phone };
+	const v2 = await request(2, input);
+	assert.equal(v2.url, host + '/devices/office/login/code');
+	assert.equal(v2.method, 'POST');
+	assert.deepEqual(v2.body, { phone });
+	assert.deepEqual(v2.qs, {});
+	const v1 = await request(1, input);
+	assert.deepEqual(v1.qs, { phone });
+});
+
+test('Label Chat is available only for legacy nodes using a custom server', async () => {
+	const input = { resource: 'chat', operation: 'labelChat', chatJid: '123@g.us', labelId: '1', labelName: 'Test' };
+	const hasLabelChat = (typeVersion) => node.description.properties.find((property) =>
+		property.name === 'operation' && NodeHelpers.displayParameter(input, property, { typeVersion }, node.description))
+		.options.some(({ value }) => value === 'labelChat');
+	assert.equal(hasLabelChat(1), true);
+	assert.equal(hasLabelChat(2), false);
+	const v1 = await request(1, input);
+	assert.equal(v1.url, host + '/chat/123@g.us/label');
+	assert.deepEqual(v1.body, { label_id: '1', label_name: 'Test', labeled: true });
+	await assert.rejects(request(2, input), /Label Chat/);
 });

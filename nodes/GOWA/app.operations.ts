@@ -28,7 +28,7 @@ export const appOperations: INodeProperties[] = [
 			{
 				name: 'Get Device Info',
 				value: 'getDeviceInfo',
-				description: 'Get device information',
+				description: 'List registered devices on GOWA v10 or WhatsApp sessions on v9',
 				action: 'Get device information',
 			},
 			{
@@ -52,7 +52,7 @@ export const appOperations: INodeProperties[] = [
 			{
 				name: 'Logout',
 				value: 'logout',
-				description: 'Remove database and logout',
+				description: 'Log out the WhatsApp account and keep the device slot',
 				action: 'Logout from whats app',
 			},
 			{
@@ -155,7 +155,7 @@ export const executeAppOperation: OperationExecutor = async function (
 			requestOptions.method = lifecycle.method;
 			requestOptions.url = `${root}/devices/${encodeURIComponent(deviceId)}/${lifecycle.path}`;
 			if (operation === 'loginWithCode') {
-				requestOptions.qs.phone = this.getNodeParameter('phone', itemIndex) as string;
+				requestOptions.body.phone = this.getNodeParameter('phone', itemIndex) as string;
 			}
 		}
 		return requestOperation.call(this, itemIndex, operation, { ...requestOptions, json: true });

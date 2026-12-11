@@ -34,9 +34,12 @@ page must fail that item; with `continueOnFail`, return an error item without
 partial rows. Exercise both workflow versions using [the pagination tests](tests/pagination.test.cjs).
 
 Fields and operations that need a GOWA v10 server show only on version 2 through
-`'@version': [2]`. The device **Operation** dropdown is declared once per version in
-[device.operations.ts](nodes/GOWA/device.operations.ts) so version 1 keeps the v9
-list; [the v10 feature tests](tests/v10-features.test.cjs) cover both versions.
+`'@version': [2]`. The [device](nodes/GOWA/device.operations.ts) and
+[chat](nodes/GOWA/chat.operations.ts) operation lists differ by version. Keep
+`labelChat` only on v1 for custom servers. Pairing-code requests on both
+resources App and Device use the JSON body on v2 and the query on v1. Reuse
+`sendHeaders` for keyed sends, including scheduled sends and forwards.
+[The v10 feature tests](tests/v10-features.test.cjs) cover both versions.
 
 ## Checks
 

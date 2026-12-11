@@ -9,11 +9,18 @@ import { getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
-// Adds the Idempotency-Key header to an immediate send when the field is set.
-function sendHeaders(context: IExecuteFunctions, itemIndex: number, headers: Record<string, string>) {
+export const idempotencyKey: Omit<INodeProperties, 'name'> = {
+	displayOptions: { show: { '@version': [2] } },
+	displayName: 'Idempotency Key',
+	type: 'string',
+	default: '',
+	placeholder: 'order-1042-confirmation',
+	description: 'Use the same key on retries to reuse the original message or schedule. Choose a unique key of 1-255 printable ASCII characters for each send, e.g. {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}.',
+};
+
+export function sendHeaders(context: IExecuteFunctions, itemIndex: number, headers: Record<string, string>) {
 	const key = context.getNodeParameter('idempotencyKey', itemIndex, '') as string;
-	// GOWA ignores the key on scheduled sends; do not send it there.
-	if (!key || context.getNodeParameter('scheduledAt', itemIndex, '')) return headers;
+	if (!key) return headers;
 	if (!/^[\x20-\x7e]{1,255}$/.test(key)) {
 		throw new NodeOperationError(context.getNode(),
 			'Idempotency Key must be 1-255 printable ASCII characters', { itemIndex });
@@ -561,16 +568,7 @@ export const sendProperties: INodeProperties[] = [
 		'sendMedia',
 		'sendSticker',
 		'sendInteractive',
-	], {
-		idempotencyKey: {
-			displayOptions: { show: { '@version': [2] } },
-			displayName: 'Idempotency Key',
-			type: 'string',
-			default: '',
-			placeholder: 'order-1042-confirmation',
-			description: 'Optional key of 1-255 printable ASCII characters, sent as the Idempotency-Key header. Repeating a send with the same key returns the first message_id instead of sending again, so n8n retries do not send duplicates. Use an expression such as {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }} or an ID from the input data. Not applied when Scheduled At is set.',
-		},
-	}),
+	], { idempotencyKey }),
 	...operationProperties('send', ['sendText'], {
 		mentions: {
 			displayName: 'Mentions',

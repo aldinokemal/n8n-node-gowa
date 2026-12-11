@@ -238,7 +238,11 @@ export const executeDeviceOperation: OperationExecutor = async function (
 			const phone = this.getNodeParameter('phone', itemIndex) as string;
 			requestOptions.method = 'POST';
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${encodeURIComponent(loginCodeDeviceId)}/login/code`;
-			requestOptions.qs.phone = phone;
+			if (this.getNode().typeVersion >= 2) {
+				requestOptions.body.phone = phone;
+			} else {
+				requestOptions.qs.phone = phone;
+			}
 			break;
 
 		case 'logoutDevice':

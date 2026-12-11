@@ -9,43 +9,42 @@ import { getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
-export const chatOperations: INodeProperties[] = [
-	{
-		displayName: 'Operation',
-		name: 'operation',
-		type: 'options',
-		noDataExpression: true,
-		displayOptions: {
-			show: {
-				resource: ['chat'],
-			},
+export const chatOperations: INodeProperties[] = [1, 2].map((version) => ({
+	displayName: 'Operation',
+	name: 'operation',
+	type: 'options',
+	noDataExpression: true,
+	displayOptions: {
+		show: {
+			resource: ['chat'],
+			'@version': [version],
 		},
-		options: operationOptions({
-			archiveChat: ['Archive Chat', 'Archive or unarchive a chat'],
-			getChatMessages: [
-				'Get Chat Messages',
-				'Get messages from a specific chat',
-			],
-			labelChat: [
-				'Label Chat',
-				'Label or unlabel a chat',
-				'Apply or remove a label from a chat conversation',
-			],
-			listChats: ['List Chats', 'Get list of chats'],
-			pinChat: ['Pin Chat', 'Pin or unpin a chat'],
-			requestChatHistory: [
-				'Request Chat History',
-				'Request older chat history',
-				'Ask the paired phone to sync older messages asynchronously',
-			],
-			setDisappearingTimer: [
-				'Set Disappearing Timer',
-				'Set or disable disappearing messages for a chat',
-			],
-		}),
-		default: 'listChats',
 	},
-];
+	options: operationOptions({
+		archiveChat: ['Archive Chat', 'Archive or unarchive a chat'],
+		getChatMessages: [
+			'Get Chat Messages',
+			'Get messages from a specific chat',
+		],
+		labelChat: [
+			'Label Chat',
+			'Label or unlabel a chat',
+			'Apply or remove a label from a chat conversation',
+		],
+		listChats: ['List Chats', 'Get list of chats'],
+		pinChat: ['Pin Chat', 'Pin or unpin a chat'],
+		requestChatHistory: [
+			'Request Chat History',
+			'Request older chat history',
+			'Ask the paired phone to sync older messages asynchronously',
+		],
+		setDisappearingTimer: [
+			'Set Disappearing Timer',
+			'Set or disable disappearing messages for a chat',
+		],
+	}).filter(({ value }) => version === 1 || value !== 'labelChat'),
+	default: 'listChats',
+}));
 
 export const chatProperties: INodeProperties[] = [
 	// Properties for List Chats
@@ -266,6 +265,7 @@ export const chatProperties: INodeProperties[] = [
 			show: {
 				resource: ['chat'],
 				operation: ['labelChat'],
+				'@version': [1],
 			},
 		},
 		default: '',
@@ -280,6 +280,7 @@ export const chatProperties: INodeProperties[] = [
 			show: {
 				resource: ['chat'],
 				operation: ['labelChat'],
+				'@version': [1],
 			},
 		},
 		default: '',
@@ -294,6 +295,7 @@ export const chatProperties: INodeProperties[] = [
 			show: {
 				resource: ['chat'],
 				operation: ['labelChat'],
+				'@version': [1],
 			},
 		},
 		default: true,
@@ -391,6 +393,9 @@ export const executeChatOperation: OperationExecutor = async function (
 			};
 			break;
 		case 'labelChat':
+			if (this.getNode().typeVersion >= 2) {
+				throw new NodeOperationError(this.getNode(), 'GOWA v10 does not support Label Chat', { itemIndex });
+			}
 			const chatJidForLabel = this.getNodeParameter('chatJid', itemIndex) as string;
 			requestOptions.method = 'POST';
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/chat/${chatJidForLabel}/label`;

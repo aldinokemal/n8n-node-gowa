@@ -257,6 +257,16 @@ test('each v2 input uses its own credential host and device for every authentica
 	assert.deepEqual(calls, [[0, 0], [0, 25], [1, 0], [1, 25]]);
 });
 
+test('v1 Get Device Info keeps the v9 session list and does not request pages', async () => {
+	const response = envelope([{ device: '62811', name: 'office' }]);
+	const output = await run(1, [{ resource: 'app', operation: 'getDeviceInfo' }], (request) => {
+		assert.equal(request.url, host + '/app/devices');
+		assert.deepEqual(request.qs, {});
+		return response;
+	});
+	assert.deepEqual(output, [response]);
+});
+
 test('v2 app lifecycle operations use the device routes, while v1 keeps the v9 app routes', async () => {
 	const calls = [];
 	const execute = (typeVersion, params, credentials = { hostUrl: host, deviceId: 'office/b' }) => {
@@ -268,7 +278,7 @@ test('v2 app lifecycle operations use the device routes, while v1 keeps the v9 a
 			getNodeParameter: (key, _i, fallback) => (Object.hasOwn(item, key) ? item[key] : fallback),
 			continueOnFail: () => false,
 			helpers: { requestWithAuthentication: async (_credential, request) => {
-				calls.push([request.method, decodeURIComponent(request.url), request.qs?.phone]);
+				calls.push([request.method, decodeURIComponent(request.url), request.qs?.phone, request.body?.phone]);
 				return envelope({});
 			} },
 		});
@@ -282,11 +292,12 @@ test('v2 app lifecycle operations use the device routes, while v1 keeps the v9 a
 	]) {
 		calls.length = 0;
 		await execute(2, { resource: 'app', operation, ...extra });
-		assert.deepEqual(calls, [[method, `${host}/devices/office/b/${path}`, extra?.phone]]);
+		assert.deepEqual(calls, [[method, `${host}/devices/office/b/${path}`, undefined, extra?.phone]]);
 		calls.length = 0;
 		await execute(1, { resource: 'app', operation, ...extra });
 		assert.equal(calls[0][0], 'GET');
 		assert.match(calls[0][1], new RegExp(`${host}/app/`));
+		assert.deepEqual(calls[0].slice(2), [extra?.phone, undefined]);
 	}
 	await assert.rejects(execute(2, { resource: 'app', operation: 'logout' }, { hostUrl: host }), /Device ID/);
 });
