@@ -65,6 +65,8 @@ This node supports the following operations:
 
 ### App Management
 
+On node version 2 these operations call GOWA v10's device routes (`/devices/{device_id}/login`, `/logout`, `/reconnect`, `/status`, and `GET /devices` for **Get Device Info**), so they need a **Device ID** on the node or the credential. Version 1 keeps the v9 `/app/...` routes, which GOWA v10 no longer serves.
+
 - **Get Connection Status** - Check whether the WhatsApp client is connected and logged in
 - **Get Device Info** - Get device information
 - **Login** - Login to WhatsApp server with QR code
@@ -131,7 +133,7 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 - **Set Group Topic** - Set or remove group topic/description
 - **Set Group Locked Status** - Lock/unlock group so only admins can modify group info
 - **Set Group Announce Mode** - Enable/disable announce mode so only admins can send messages
-- **Get Group Info** - Get information about a group
+- **Get Group Info** - Get information about a group. GOWA v10 returns snake_case fields (`jid`, `name`, `participant_count`, `admin_count`, `is_locked`, ...) without the member list; use **Get Group Participants** for members
 - **Get Group Participants** - Get list of participants in a group
 - **Get Group Invite Link** - Get or reset group invite link
 - **Export Group Participants** - Export group participants as CSV

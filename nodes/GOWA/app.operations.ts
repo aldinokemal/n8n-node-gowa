@@ -116,6 +116,15 @@ export function getDeviceIdHeader(
 	return {};
 }
 
+const DEVICE_ROUTES: Record<string, { method: IHttpRequestMethods; path: string }> = {
+	getDeviceInfo: { method: 'GET', path: '' },
+	login: { method: 'GET', path: 'login' },
+	loginWithCode: { method: 'POST', path: 'login/code' },
+	logout: { method: 'POST', path: 'logout' },
+	reconnect: { method: 'POST', path: 'reconnect' },
+	getStatus: { method: 'GET', path: 'status' },
+};
+
 export const executeAppOperation: OperationExecutor = async function (
 	this: IExecuteFunctions,
 	operation: string,
@@ -131,6 +140,26 @@ export const executeAppOperation: OperationExecutor = async function (
 		body: {},
 		qs: {} as any,
 	};
+
+	// GOWA v10 keeps device lifecycle under /devices/{device_id}; v1 keeps the v9 /app routes.
+	const lifecycle = DEVICE_ROUTES[operation];
+	if (this.getNode().typeVersion >= 2 && lifecycle) {
+		const root = baseUrl.replace(/\/$/, '');
+		if (operation === 'getDeviceInfo') {
+			requestOptions.url = `${root}/devices`;
+		} else {
+			const deviceId = deviceIdHeader['X-Device-Id'];
+			if (!deviceId) {
+				throw new NodeOperationError(this.getNode(), 'Set a Device ID on the node or the credential for this operation', { itemIndex });
+			}
+			requestOptions.method = lifecycle.method;
+			requestOptions.url = `${root}/devices/${encodeURIComponent(deviceId)}/${lifecycle.path}`;
+			if (operation === 'loginWithCode') {
+				requestOptions.qs.phone = this.getNodeParameter('phone', itemIndex) as string;
+			}
+		}
+		return requestOperation.call(this, itemIndex, operation, { ...requestOptions, json: true });
+	}
 
 	switch (operation) {
 		case 'getDeviceInfo':

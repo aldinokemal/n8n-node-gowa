@@ -38,7 +38,7 @@ async function run(typeVersion, inputs, send, continueOnFail = false, credential
 const completeLists = new Set(['getDeviceInfo', 'listDevices', 'getMyGroups', 'getMyNewsletters', 'getMyContacts',
 	'getMyDetailedContacts', 'getGroupParticipants', 'getParticipantRequests', 'listNewsletterLiveUpdates']);
 const lists = [
-	['app', 'getDeviceInfo', '/app/devices'],
+	['app', 'getDeviceInfo', '/devices'],
 	['device', 'listDevices', '/devices'],
 	['user', 'getMyGroups', '/user/my/groups'],
 	['user', 'getMyNewsletters', '/user/my/newsletters'],
@@ -251,4 +251,38 @@ test('each v2 input uses its own credential host and device for every authentica
 	}, false, credentials);
 	assert.equal(output.length, 2);
 	assert.deepEqual(calls, [[0, 0], [0, 25], [1, 0], [1, 25]]);
+});
+
+test('v2 app lifecycle operations use the device routes, while v1 keeps the v9 app routes', async () => {
+	const calls = [];
+	const execute = (typeVersion, params, credentials = { hostUrl: host, deviceId: 'office/b' }) => {
+		const item = resolve(typeVersion, params);
+		return node.execute.call({
+			getNode: () => ({ name: 'GOWA', typeVersion }),
+			getInputData: () => [{ json: {} }],
+			getCredentials: async () => credentials,
+			getNodeParameter: (key, _i, fallback) => (Object.hasOwn(item, key) ? item[key] : fallback),
+			continueOnFail: () => false,
+			helpers: { requestWithAuthentication: async (_credential, request) => {
+				calls.push([request.method, decodeURIComponent(request.url), request.qs?.phone]);
+				return envelope({});
+			} },
+		});
+	};
+	for (const [operation, method, path, extra] of [
+		['login', 'GET', 'login'],
+		['loginWithCode', 'POST', 'login/code', { phone: '62811' }],
+		['logout', 'POST', 'logout'],
+		['reconnect', 'POST', 'reconnect'],
+		['getStatus', 'GET', 'status'],
+	]) {
+		calls.length = 0;
+		await execute(2, { resource: 'app', operation, ...extra });
+		assert.deepEqual(calls, [[method, `${host}/devices/office/b/${path}`, extra?.phone]]);
+		calls.length = 0;
+		await execute(1, { resource: 'app', operation, ...extra });
+		assert.equal(calls[0][0], 'GET');
+		assert.match(calls[0][1], new RegExp(`${host}/app/`));
+	}
+	await assert.rejects(execute(2, { resource: 'app', operation: 'logout' }, { hostUrl: host }), /Device ID/);
 });
