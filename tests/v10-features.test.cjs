@@ -92,3 +92,9 @@ test('device proxy operations use the v10 routes and are hidden on v1', async ()
 	assert.ok(!operations(1).some((op) => op.endsWith('Proxy')));
 	assert.equal(operations(1).length, operations(2).length - 3);
 });
+
+test('a scheduled v2 send never carries the Idempotency-Key header', async () => {
+	const scheduled = await request(2, { ...sends[0], scheduledAt: '2027-01-01T09:00:00Z', idempotencyKey: 'order-1042' });
+	assert.equal(scheduled.body.scheduled_at, '2027-01-01T09:00:00Z');
+	assert.equal(scheduled.headers['Idempotency-Key'], undefined);
+});

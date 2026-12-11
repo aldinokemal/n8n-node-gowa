@@ -24,7 +24,9 @@ parameters, v9 defaults and output shape. Version 2 uses the operation map in
 [list-properties.ts](nodes/GOWA/list-properties.ts). Keep UI visibility and
 execution tied to the same operations.
 
-Version 2 requests one page of 25 by default. **Ambil Semua Halaman** collects
+Version 2 reads complete lists (devices, groups, members, contacts, followed
+channels, live updates) whole by default (Page Size 0) and other lists one page
+of 25. **Ambil Semua Halaman** collects
 the remaining pages from the configured position, using the same input item's
 credentials, device and filters. [pagination.ts](nodes/GOWA/pagination.ts)
 returns one envelope only after all requested pages succeed. A failed second

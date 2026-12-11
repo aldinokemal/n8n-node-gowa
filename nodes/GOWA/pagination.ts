@@ -101,7 +101,12 @@ export async function requestList(
 		} catch (error) {
 			const status = isRecord(error) ? error.statusCode ?? error.httpCode : undefined;
 			const suffix = /^\d{3}$/.test(String(status)) ? ` (HTTP ${status})` : '';
-			throw new NodeOperationError(this.getNode(), `GOWA list request failed on page ${pageNumber}${suffix}`, { itemIndex });
+			// Keep GOWA's own reason (bad group ID, unknown device, invalid limit) visible.
+			const body = isRecord(error) && isRecord(error.error) ? error.error : undefined;
+			const reason = typeof body?.message === 'string' ? body.message
+				: isRecord(error) && typeof error.message === 'string' ? error.message : '';
+			throw new NodeOperationError(this.getNode(),
+				`GOWA list request failed on page ${pageNumber}${suffix}${reason ? `: ${reason}` : ''}`, { itemIndex });
 		}
 		if (!isRecord(envelope) || envelope.code !== 'SUCCESS' || !isRecord(envelope.results) ||
 			!Array.isArray(envelope.results.data) || (size > 0 && envelope.results.data.length > size) || !envelope.results.data.every(isRecord)) {

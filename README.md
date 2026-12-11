@@ -217,7 +217,7 @@ GOWA v9.10.0 does not deduplicate repeated schedule creation or message forwardi
 
 ### Example: Retry Sends Safely
 
-On node version 2 with GOWA v10, set **Idempotency Key** on a send operation, for example to an order ID from the input data or the expression `{{ $execution.id }}-{{ $itemIndex }}`. The node sends it as the `Idempotency-Key` header. When GOWA receives the same key again for the same account, it returns the first send's `message_id` instead of sending another message, so n8n's **Retry On Fail** cannot deliver duplicates. The key must be 1-255 printable ASCII characters. GOWA remembers keys for 24 hours, or longer with chat storage enabled. Media is uploaded again before a repeat is answered. The key does not apply when **Scheduled At** is set: each request creates a new schedule.
+On node version 2 with GOWA v10, set **Idempotency Key** on a send operation, for example to an order ID from the input data or the expression `{{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}`. Include `$runIndex`: inside a loop the node runs several times in one execution, and every run starts at item 0. The node sends it as the `Idempotency-Key` header. When GOWA receives the same key again for the same account, it returns the first send's `message_id` instead of sending another message, so n8n's **Retry On Fail** cannot deliver duplicates. The key must be 1-255 printable ASCII characters. GOWA remembers keys for 24 hours, or longer with chat storage enabled. Media is uploaded again before a repeat is answered. The key does not apply when **Scheduled At** is set: each request creates a new schedule.
 
 ### Example: Send a Selection List
 

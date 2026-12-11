@@ -286,3 +286,11 @@ test('v2 app lifecycle operations use the device routes, while v1 keeps the v9 a
 	}
 	await assert.rejects(execute(2, { resource: 'app', operation: 'logout' }, { hostUrl: host }), /Device ID/);
 });
+
+test('a failed v2 list request keeps GOWA\'s reason', async () => {
+	const params = { resource: 'group', operation: 'getGroupParticipants', groupId: 'missing@g.us' };
+	const failure = Object.assign(new Error('400 - {"code":"BAD_REQUEST"}'), {
+		statusCode: 400, error: { code: 'BAD_REQUEST', message: 'group not found' },
+	});
+	await assert.rejects(run(2, [params], () => { throw failure; }), /page 1 \(HTTP 400\): group not found/);
+});
