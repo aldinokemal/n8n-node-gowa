@@ -5,8 +5,28 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
+
+export const idempotencyKey: Omit<INodeProperties, 'name'> = {
+	displayOptions: { show: { '@version': [2] } },
+	displayName: 'Idempotency Key',
+	type: 'string',
+	default: '',
+	placeholder: 'order-1042-confirmation',
+	description: 'Use the same key on retries to reuse the original message or schedule. Choose a unique key of 1-255 printable ASCII characters for each send, e.g. {{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}.',
+};
+
+export function sendHeaders(context: IExecuteFunctions, itemIndex: number, headers: Record<string, string>) {
+	const key = context.getNodeParameter('idempotencyKey', itemIndex, '') as string;
+	if (!key) return headers;
+	if (!/^[\x20-\x7e]{1,255}$/.test(key)) {
+		throw new NodeOperationError(context.getNode(),
+			'Idempotency Key must be 1-255 printable ASCII characters', { itemIndex });
+	}
+	return { ...headers, 'Idempotency-Key': key };
+}
 
 export const sendOperations: INodeProperties[] = [
 	{
@@ -539,6 +559,16 @@ export const sendProperties: INodeProperties[] = [
 		default: 0,
 		description: 'Disappearing message duration in seconds (0 = no expiry)',
 	},
+	...operationProperties('send', [
+		'sendText',
+		'sendContact',
+		'sendLink',
+		'sendLocation',
+		'sendPoll',
+		'sendMedia',
+		'sendSticker',
+		'sendInteractive',
+	], { idempotencyKey }),
 	...operationProperties('send', ['sendText'], {
 		mentions: {
 			displayName: 'Mentions',
@@ -602,6 +632,7 @@ export const sendProperties: INodeProperties[] = [
 			description: 'Search scheduled messages by recipient or summary',
 		},
 		schedulePageSize: {
+			displayOptions: { show: { '@version': [1] } },
 			displayName: 'Page Size',
 			type: 'number',
 			typeOptions: { minValue: 1, maxValue: 100, numberPrecision: 0 },
@@ -609,6 +640,7 @@ export const sendProperties: INodeProperties[] = [
 			description: 'Maximum number of schedules to return',
 		},
 		scheduleOffset: {
+			displayOptions: { show: { '@version': [1] } },
 			displayName: 'Offset',
 			type: 'number',
 			typeOptions: { minValue: 0, numberPrecision: 0 },
@@ -708,7 +740,7 @@ async function handleFileUpload(this: IExecuteFunctions, endpoint: string, fileP
 	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
 		method: 'POST' as IHttpRequestMethods,
 		url: fullUrl,
-		headers: deviceIdHeader,
+		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		formData,
 	});
 	return JSON.parse(response);
@@ -753,7 +785,7 @@ async function handleStickerUpload(
 	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
 		method: 'POST' as IHttpRequestMethods,
 		url: fullUrl,
-		headers: deviceIdHeader,
+		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		formData,
 	});
 	return JSON.parse(response);
@@ -764,7 +796,7 @@ export const executeSendOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -777,15 +809,17 @@ export const executeSendOperation: OperationExecutor = async function (
 	// Schedule operations do not have a recipient field.
 	switch (operation) {
 		case 'listScheduledSends':
-			return this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			return requestOperation.call(this, itemIndex, operation, {
 				method: 'GET',
 				url: `${baseUrl.replace(/\/$/, '')}/send/schedules`,
 				headers: deviceIdHeader,
 				qs: {
 					status: this.getNodeParameter('scheduleStatus', itemIndex, ''),
 					search: this.getNodeParameter('scheduleSearch', itemIndex, ''),
-					limit: this.getNodeParameter('schedulePageSize', itemIndex),
-					offset: this.getNodeParameter('scheduleOffset', itemIndex),
+					...(this.getNode().typeVersion === 1 && {
+						limit: this.getNodeParameter('schedulePageSize', itemIndex),
+						offset: this.getNodeParameter('scheduleOffset', itemIndex),
+					}),
 				},
 				json: true,
 			});
@@ -994,7 +1028,7 @@ export const executeSendOperation: OperationExecutor = async function (
 
 	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
 		...requestOptions,
-		headers: deviceIdHeader,
+		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		json: true,
 	});
 	return response;

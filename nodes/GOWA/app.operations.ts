@@ -5,6 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 
 export const appOperations: INodeProperties[] = [
 	{
@@ -27,7 +28,7 @@ export const appOperations: INodeProperties[] = [
 			{
 				name: 'Get Device Info',
 				value: 'getDeviceInfo',
-				description: 'Get device information',
+				description: 'List registered devices on GOWA v10 or WhatsApp sessions on v9',
 				action: 'Get device information',
 			},
 			{
@@ -51,7 +52,7 @@ export const appOperations: INodeProperties[] = [
 			{
 				name: 'Logout',
 				value: 'logout',
-				description: 'Remove database and logout',
+				description: 'Log out the WhatsApp account and keep the device slot',
 				action: 'Logout from whats app',
 			},
 			{
@@ -115,12 +116,21 @@ export function getDeviceIdHeader(
 	return {};
 }
 
+const DEVICE_ROUTES: Record<string, { method: IHttpRequestMethods; path: string }> = {
+	getDeviceInfo: { method: 'GET', path: '' },
+	login: { method: 'GET', path: 'login' },
+	loginWithCode: { method: 'POST', path: 'login/code' },
+	logout: { method: 'POST', path: 'logout' },
+	reconnect: { method: 'POST', path: 'reconnect' },
+	getStatus: { method: 'GET', path: 'status' },
+};
+
 export const executeAppOperation: OperationExecutor = async function (
 	this: IExecuteFunctions,
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -130,6 +140,26 @@ export const executeAppOperation: OperationExecutor = async function (
 		body: {},
 		qs: {} as any,
 	};
+
+	// GOWA v10 keeps device lifecycle under /devices/{device_id}; v1 keeps the v9 /app routes.
+	const lifecycle = DEVICE_ROUTES[operation];
+	if (this.getNode().typeVersion >= 2 && lifecycle) {
+		const root = baseUrl.replace(/\/$/, '');
+		if (operation === 'getDeviceInfo') {
+			requestOptions.url = `${root}/devices`;
+		} else {
+			const deviceId = deviceIdHeader['X-Device-Id'];
+			if (!deviceId) {
+				throw new NodeOperationError(this.getNode(), 'Set a Device ID on the node or the credential for this operation', { itemIndex });
+			}
+			requestOptions.method = lifecycle.method;
+			requestOptions.url = `${root}/devices/${encodeURIComponent(deviceId)}/${lifecycle.path}`;
+			if (operation === 'loginWithCode') {
+				requestOptions.body.phone = this.getNodeParameter('phone', itemIndex) as string;
+			}
+		}
+		return requestOperation.call(this, itemIndex, operation, { ...requestOptions, json: true });
+	}
 
 	switch (operation) {
 		case 'getDeviceInfo':
@@ -187,10 +217,9 @@ export const executeAppOperation: OperationExecutor = async function (
 		};
 	}
 
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+	return requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		headers: deviceIdHeader,
 		json: true,
 	});
-	return response;
 };

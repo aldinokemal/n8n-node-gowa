@@ -5,6 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 import { getDeviceIdHeader } from './app.operations';
 
 export const groupOperations: INodeProperties[] = [
@@ -321,7 +322,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -401,11 +402,19 @@ export const executeGroupOperation: OperationExecutor = async function (
 			break;
 
 		case 'getGroupParticipants':
-			const participantsGroupId = this.getNodeParameter('groupId', itemIndex) as string;
-			requestOptions.method = 'GET' as IHttpRequestMethods;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participants?group_id=${encodeURIComponent(participantsGroupId)}`;
+		case 'getParticipantRequests': {
+			const groupId = this.getNodeParameter('groupId', itemIndex) as string;
+			const path = operation === 'getGroupParticipants' ? '/group/participants' : '/group/participant-requests';
+			requestOptions.method = 'GET';
+			requestOptions.url = baseUrl.replace(/\/$/, '') + path;
+			if (this.getNode().typeVersion === 1) {
+				requestOptions.url += `?group_id=${encodeURIComponent(groupId)}`;
+			} else {
+				requestOptions.qs = { group_id: groupId };
+			}
 			delete requestOptions.body;
 			break;
+		}
 
 		case 'getGroupInviteLink':
 			const inviteLinkGroupId = this.getNodeParameter('groupId', itemIndex) as string;
@@ -419,13 +428,6 @@ export const executeGroupOperation: OperationExecutor = async function (
 			const exportGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			requestOptions.method = 'GET' as IHttpRequestMethods;
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participants/export?group_id=${encodeURIComponent(exportGroupId)}`;
-			delete requestOptions.body;
-			break;
-
-		case 'getParticipantRequests':
-			const getRequestsGroupId = this.getNodeParameter('groupId', itemIndex) as string;
-			requestOptions.method = 'GET' as IHttpRequestMethods;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participant-requests?group_id=${encodeURIComponent(getRequestsGroupId)}`;
 			delete requestOptions.body;
 			break;
 
@@ -510,10 +512,9 @@ export const executeGroupOperation: OperationExecutor = async function (
 			throw new NodeOperationError(this.getNode(), `Unknown group operation: ${operation}`);
 	}
 
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+	return requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		headers: deviceIdHeader,
 		json: true,
 	});
-	return response;
 };

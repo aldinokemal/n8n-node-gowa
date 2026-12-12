@@ -1,0 +1,73 @@
+import { IExecuteFunctions, IRequestOptions, NodeOperationError } from 'n8n-workflow';
+
+import { requestList, type ListMode } from './pagination';
+
+export const listOperations = {
+	app: { getDeviceInfo: 'offset' },
+	device: { listDevices: 'offset' },
+	user: {
+		getMyGroups: 'offset',
+		getMyNewsletters: 'offset',
+		getMyContacts: 'offset',
+		getMyDetailedContacts: 'offset',
+	},
+	group: { getGroupParticipants: 'offset', getParticipantRequests: 'offset' },
+	chat: { listChats: 'offset', getChatMessages: 'offset' },
+	send: { listScheduledSends: 'offset' },
+	newsletter: {
+		listNewsletterLiveUpdates: 'offset',
+		searchNewsletterDirectory: 'directory',
+		getNewsletterMessages: 'before',
+		getNewsletterMessageUpdates: 'after',
+	},
+} as const;
+
+const modes = new Map<string, ListMode>(Object.values(listOperations).flatMap(Object.entries));
+const pagedInV9 = new Set(['listChats', 'getChatMessages', 'listScheduledSends']);
+
+/** Offset lists GOWA returns whole when the size is 0; the others are database pages. */
+export function isCompleteList(operation: string): boolean {
+	return modes.get(operation) === 'offset' && !pagedInV9.has(operation);
+}
+
+/**
+ * Each size range has its own parameter name. n8n keeps a field's value when the
+ * operation changes, so a shared name would carry 25 into a complete list (silently
+ * truncating it) or 0 into a paged one (failing validation).
+ */
+export function pageSizeParameter(operation: string): string {
+	if (isCompleteList(operation)) return 'completePageSize';
+	return modes.get(operation) === 'directory' ? 'directoryPageSize' : 'pageSize';
+}
+
+// Resolve the host and device with the same input item used to authenticate every page.
+export function getOperationCredentials(this: IExecuteFunctions, operation: string, itemIndex: number) {
+	const paginated = modes.has(operation) && this.getNode().typeVersion >= 2;
+	return this.getCredentials('goWhatsappApi', paginated ? itemIndex : undefined);
+}
+
+export async function requestOperation(
+	this: IExecuteFunctions,
+	itemIndex: number,
+	operation: string,
+	options: IRequestOptions,
+): Promise<any> {
+	const mode = modes.get(operation);
+	if (!mode || this.getNode().typeVersion < 2) {
+		const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', options);
+		if (isCompleteList(operation) && response?.results?.pagination) {
+			throw new NodeOperationError(this.getNode(),
+				'This workflow expects the complete GOWA v9 list. Upgrade this node to version 2 and review the v10 output fields before running it again.',
+				{ itemIndex });
+		}
+		return response;
+	}
+
+	const sizeKey = mode === 'before' || mode === 'after' ? 'count' : 'limit';
+	const complete = isCompleteList(operation);
+	const qs = { ...options.qs, [sizeKey]: this.getNodeParameter(pageSizeParameter(operation), itemIndex, complete ? 0 : 25) as number };
+	if (mode === 'offset') {
+		qs.offset = this.getNodeParameter('pageOffset', itemIndex, 0) as number;
+	}
+	return requestList.call(this, itemIndex, mode, { ...options, qs }, complete ? 0 : 1);
+}

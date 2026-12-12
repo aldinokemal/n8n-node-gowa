@@ -8,9 +8,9 @@ This is an n8n community node for [GOWA (Go WhatsApp Web MultiDevice)](https://g
 
 GOWA provides a comprehensive WhatsApp Web API implementation written in Go, supporting multi-device functionality and extensive WhatsApp features.
 
-**Version 4.0.0 targets [GOWA v9.10.0](https://github.com/aldinokemal/go-whatsapp-web-multidevice/releases/tag/v9.10.0).** Use the 3.x series for GOWA v8.
+**Use node version 2 for GOWA v10 and node version 1 for GOWA v9.** Use the 3.x package series for GOWA v8.
 
-Existing workflows keep their resource and operation IDs. GOWA v9.10.0 has no chat label endpoint, so **Label Chat** remains available for servers that expose that endpoint. Update workflows that use it before switching their GOWA server to v9.10.0.
+Existing version 1 workflows keep their resource and operation IDs. **Label Chat** requires a custom server and is available only on version 1. Remove that operation before migrating to v10.
 
 [n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/reference/license/) workflow automation platform.
 
@@ -18,6 +18,30 @@ Existing workflows keep their resource and operation IDs. GOWA v9.10.0 has no ch
 [Operations](#operations)  
 [Credentials](#credentials)  
 [Usage](#usage)
+
+## List workflows on GOWA v9 and v10
+
+The node version is saved in the workflow as `typeVersion`. Existing version 1 nodes keep their v9 request parameters, defaults, and output. Newly added version 2 nodes support paginated GOWA v10 lists. Package releases and workflow node versions are independent.
+
+On version 2, lists that GOWA keeps whole (devices, groups, group participants and join requests, contacts, followed channels, channel live updates) return every item by default: their **Page Size** is **0**. Chats, chat messages, schedules, and the channel directory and message history fetch one page of **25** by default. Set **Page Size** to 1–100 (1–50 for the newsletter directory). Enable **Ambil Semua Halaman** to collect every remaining page from the configured starting position. Device selection, filters, and credentials apply to every page. The node returns **one GOWA envelope per input item**. Read the rows from `$json.results.data`.
+
+| Operations | Starting position and continuation |
+| --- | --- |
+| Device info and registry, groups, contacts, detailed contacts, followed newsletters, group members and join requests, chats and chat messages, scheduled sends, active newsletter subscriptions | **Offset** defaults to 0. The next request skips the number of matching rows already read. |
+| Newsletter directory search | Start with an optional cursor. Each subsequent request uses the exact `next_cursor` returned by GOWA while `has_more` is true. |
+| Newsletter messages | Start from the latest messages or a **Before** server ID. Follow `next_before` through short pages until an empty page. |
+| Newsletter message updates | Set a positive **After** server ID. Follow `next_after` with the same optional **Since** timestamp throughout. |
+
+For example, with 26 registered devices, **Device → List Devices** returns all 26 devices and the server's pagination metadata by default. With **Page Size** 25 it returns the first 25; enabling **Ambil Semua Halaman** then fetches offsets 0 and 25 and returns all 26 in `results.data`. The combined envelope keeps operation-specific fields such as `chat_info`; page-only fields such as `pagination` or `next_cursor` apply only to single-page output. All-pages mode holds rows in memory until the read succeeds. The server reads current data on each request, so changes during traversal can affect the result.
+
+If a later request fails or a continuation repeats, the input item fails. With n8n configured to continue on error, that item returns an error instead of a partial list. Other input items can still complete independently.
+
+### Migrating a saved workflow
+
+1. Keep existing nodes on version 1 while their server runs v9. Before switching the server to v10, test a copy of the workflow with version 2 nodes on the v10 server.
+2. Copy any saved legacy limit, count, or offset into **Page Size** and **Offset** as applicable. Jobs that consumed a complete v9 collection keep it with the default **Page Size** 0. For paged lists, enable **Ambil Semua Halaman** to read every page; keep it disabled when the workflow manages continuation itself.
+3. Update expressions for the v10 data shape. For example, the registry moves from `$json.results` to `$json.results.data`. **Get My Groups** returns summaries on v10. A workflow that reads member phone numbers must select the group and use **Get Group Participants** or the existing CSV export.
+4. Verify the row count and downstream fields on a data set with more than 25 entries. A version 1 node expecting a complete v9 collection reports a migration error if it receives a v10 offset page.
 
 ## Installation
 
@@ -41,11 +65,13 @@ This node supports the following operations:
 
 ### App Management
 
+On node version 2, login, logout, reconnect, and status calls use `/devices/{device_id}/...`. Set a **Device ID** on the node or the credential for those operations. Both pairing-code operations send the phone number in the JSON body. **Get Device Info** lists the registry through `GET /devices` and needs no device ID. Version 1 retains the v9 `/app/...` routes.
+
 - **Get Connection Status** - Check whether the WhatsApp client is connected and logged in
-- **Get Device Info** - Get device information
+- **Get Device Info** - List registered devices on v10 or WhatsApp sessions on v9
 - **Login** - Login to WhatsApp server with QR code
 - **Login with Code** - Login with pairing code
-- **Logout** - Remove database and logout
+- **Logout** - Disconnect the WhatsApp account and keep the device slot for pairing
 - **Reconnect** - Reconnect to WhatsApp Web
 
 ### Device Management
@@ -59,6 +85,7 @@ This node supports the following operations:
 - **Logout Device** - Logout a specific device from WhatsApp
 - **Reconnect Device** - Reconnect a specific device to WhatsApp
 - **Get Device Status** - Get connection status of a specific device
+- **Get Device Proxy / Set Device Proxy / Check Device Proxy** - (Node version 2, GOWA v10) Read, set, or test a device's own proxy. **Add Device** also accepts an optional **Proxy URL** on version 2. An empty **Proxy URL** in **Set Device Proxy** returns the device to the server's `WHATSAPP_PROXY`; in **Check Device Proxy** it tests the device's current proxy. GOWA masks proxy credentials in its responses.
 
 ### Send Messages
 
@@ -74,6 +101,8 @@ This node supports the following operations:
 - **Send Chat Presence** - Send typing indicator (start/stop)
 - **Send Presence** - Send presence status (available/unavailable)
 
+On node version 2 with GOWA v10, text, link, media, sticker, contact, location, poll, and interactive sends accept an optional **Idempotency Key**. See [Retry sends safely](#example-retry-sends-safely).
+
 ### Message Management
 
 - **Delete Message** - Delete a message
@@ -83,7 +112,7 @@ This node supports the following operations:
 - **Update Message** - Edit text, including an optional link preview, or update an image or document caption
 - **Read Message** - Mark message as read
 - **Mark as Played** - Send a played receipt for an incoming voice note or audio message
-- **Forward Message** - Forward a stored message by ID to the destination phone number or group
+- **Forward Message** - Forward a stored message by ID to the destination phone number or group. Version 2 supports [Idempotency Key](#example-retry-sends-safely).
 - **Star Message** - Star a message
 - **Unstar Message** - Unstar a message
 
@@ -104,7 +133,7 @@ This node supports the following operations:
 - **Set Group Topic** - Set or remove group topic/description
 - **Set Group Locked Status** - Lock/unlock group so only admins can modify group info
 - **Set Group Announce Mode** - Enable/disable announce mode so only admins can send messages
-- **Get Group Info** - Get information about a group
+- **Get Group Info** - Get information about a group. GOWA v10 returns snake_case fields (`jid`, `name`, `participant_count`, `admin_count`, `is_locked`, ...) without the member list; use **Get Group Participants** for members
 - **Get Group Participants** - Get list of participants in a group
 - **Get Group Invite Link** - Get or reset group invite link
 - **Export Group Participants** - Export group participants as CSV
@@ -120,7 +149,7 @@ This node supports the following operations:
 - **Archive Chat** - Archive or unarchive a chat
 - **Request Chat History** - Ask the paired phone to sync older messages asynchronously. After they arrive, retrieve them with **Get Chat Messages**.
 - **Get Chat Messages** - Retrieve messages from a specific chat
-- **Label Chat** - Apply or remove a label from a chat conversation
+- **Label Chat** - Apply or remove a chat label on a custom server with the legacy endpoint (version 1 only)
 - **Pin Chat** - Pin or unpin a chat in the conversation list
 - **Set Disappearing Timer** - Set or disable disappearing messages for a chat
 
@@ -185,6 +214,13 @@ rebuilds the package and applies the publish-time lint rules.
 4. Execute the node and use the returned schedule ID to look up, pause, resume, or cancel the send
 
 GOWA v9.10.0 does not deduplicate repeated schedule creation or message forwarding requests. Leave n8n's **Retry On Fail** disabled for these operations. After a timeout, check **List Scheduled Sends** or the destination chat before retrying.
+
+### Example: Retry Sends Safely
+
+On node version 2 with GOWA v10, set **Idempotency Key** on a send or forward operation. Choose a unique key of 1–255 printable ASCII characters for each intended send and keep it unchanged on retries. Use an order ID from the input data or `{{ $execution.id }}-{{ $runIndex }}-{{ $itemIndex }}`. Include `$runIndex` because each loop iteration starts at item 0. The node sends the key in the `Idempotency-Key` header.
+
+- For immediate sends, GOWA reuses the first successful `message_id` for that WhatsApp account. GOWA caches results for up to 24 hours and can also recover them from chat storage. A retry can still upload media again.
+- When **Scheduled At** is set, GOWA returns the existing schedule for the same device slot and key while the schedule record exists. Use a new key to schedule another send, even when only the time changes.
 
 ### Example: Send a Selection List
 

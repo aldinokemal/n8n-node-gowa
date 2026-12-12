@@ -1,0 +1,125 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { NodeHelpers } = require('n8n-workflow');
+const { Gowa } = require('../dist/nodes/GOWA/Gowa.node.js');
+
+const node = new Gowa();
+const host = 'https://example.test/gowa';
+const phone = '628123456789';
+const proxy = 'socks5://user:pass@proxy.example.com:1080';
+
+function resolve(typeVersion, parameters) {
+	return NodeHelpers.getNodeParameters(node.description.properties, parameters, true, false,
+		{ typeVersion }, node.description);
+}
+
+// Resolve parameters like a saved workflow, then capture the single request the node makes.
+async function request(typeVersion, parameters) {
+	const params = resolve(typeVersion, parameters);
+	const requests = [];
+	await node.execute.call({
+		getNode: () => ({ name: 'GOWA', typeVersion }),
+		getInputData: () => [{ json: {} }],
+		getCredentials: async () => ({ hostUrl: host, deviceId: 'credential-device' }),
+		getNodeParameter: (key, _i, fallback) => {
+			if (Object.hasOwn(params, key)) return params[key];
+			if (fallback !== undefined) return fallback;
+			assert.fail(`Missing parameter ${key} for ${params.operation} on version ${typeVersion}`);
+		},
+		continueOnFail: () => false,
+		helpers: {
+			assertBinaryData: () => ({ fileName: 'a.jpg', mimeType: 'image/jpeg' }),
+			getBinaryDataBuffer: async () => Buffer.from('jpg'),
+			requestWithAuthentication: async (credential, options) => {
+				assert.equal(credential, 'goWhatsappApi');
+				requests.push(options);
+				return options.formData ? '{"code":"SUCCESS"}' : { code: 'SUCCESS' };
+			},
+		},
+	});
+	assert.equal(requests.length, 1);
+	return requests[0];
+}
+
+const sends = [
+	{ resource: 'send', operation: 'sendText', phoneNumber: phone, message: 'hi' },
+	{ resource: 'send', operation: 'sendSticker', phoneNumber: phone, stickerSource: 'url', stickerUrl: 'https://example.com/s.png' },
+	{ resource: 'send', operation: 'sendMedia', phoneNumber: phone, mediaType: 'image' },
+	{ resource: 'send', operation: 'sendSticker', phoneNumber: phone },
+	{ resource: 'message', operation: 'forwardMessage', phoneOrGroupId: phone, messageId: 'MSG1' },
+];
+
+test('v2 sends carry the Idempotency-Key header only when a key is set', async () => {
+	for (const send of sends) {
+		const plain = await request(2, send);
+		assert.deepEqual(plain.headers, { 'X-Device-Id': 'credential-device' }, send.operation);
+		const keyed = await request(2, { ...send, idempotencyKey: 'order-1042' });
+		assert.deepEqual(keyed.headers, { 'X-Device-Id': 'credential-device', 'Idempotency-Key': 'order-1042' });
+	}
+});
+
+test('v1 sends never send an Idempotency-Key, and invalid keys fail before calling GOWA', async () => {
+	assert.equal(resolve(1, sends[0]).idempotencyKey, undefined);
+	assert.equal(resolve(2, sends[0]).idempotencyKey, '');
+	const legacy = await request(1, { ...sends[0], idempotencyKey: 'order-1042' });
+	assert.equal(legacy.headers['Idempotency-Key'], undefined);
+	for (const idempotencyKey of ['x'.repeat(256), 'naïve', 'line\nbreak']) {
+		await assert.rejects(request(2, { ...sends[0], idempotencyKey }), /1-255 printable ASCII/);
+	}
+});
+
+test('device proxy operations use the v10 routes and are hidden on v1', async () => {
+	const device = { resource: 'device', deviceId: 'my device' };
+	const path = `${host}/devices/my%20device/proxy`;
+	for (const [params, method, url, body] of [
+		[{ operation: 'getDeviceProxy' }, 'GET', path, {}],
+		[{ operation: 'setDeviceProxy', proxyUrl: proxy }, 'PUT', path, { proxy_url: proxy }],
+		[{ operation: 'setDeviceProxy' }, 'PUT', path, { proxy_url: '' }],
+		[{ operation: 'checkDeviceProxy' }, 'POST', `${path}/check`, {}],
+		[{ operation: 'checkDeviceProxy', proxyUrl: proxy }, 'POST', `${path}/check`, { proxy_url: proxy }],
+	]) {
+		const sent = await request(2, { ...device, ...params });
+		assert.deepEqual([sent.method, sent.url, sent.body], [method, url, body], params.operation);
+	}
+
+	const added = await request(2, { resource: 'device', operation: 'addDevice', customDeviceId: 'slot', proxyUrl: proxy });
+	assert.deepEqual([added.method, added.url, added.body], ['POST', `${host}/devices`, { device_id: 'slot', proxy_url: proxy }]);
+	assert.equal(resolve(1, { resource: 'device', operation: 'addDevice', proxyUrl: proxy }).proxyUrl, undefined);
+
+	const operations = (version) => node.description.properties.find((property) => property.name === 'operation' &&
+		NodeHelpers.displayParameter({ resource: 'device' }, property, { typeVersion: version }, node.description))
+		.options.map(({ value }) => value);
+	assert.ok(['getDeviceProxy', 'setDeviceProxy', 'checkDeviceProxy'].every((op) => operations(2).includes(op)));
+	assert.ok(!operations(1).some((op) => op.endsWith('Proxy')));
+	assert.equal(operations(1).length, operations(2).length - 3);
+});
+
+test('a scheduled v2 send carries the Idempotency-Key header', async () => {
+	const scheduled = await request(2, { ...sends[0], scheduledAt: '2027-01-01T09:00:00Z', idempotencyKey: 'order-1042' });
+	assert.equal(scheduled.body.scheduled_at, '2027-01-01T09:00:00Z');
+	assert.equal(scheduled.headers['Idempotency-Key'], 'order-1042');
+});
+
+test('device pairing keeps phone numbers out of the URL on v2', async () => {
+	const input = { resource: 'device', operation: 'loginDeviceWithCode', deviceId: 'office', phone };
+	const v2 = await request(2, input);
+	assert.equal(v2.url, host + '/devices/office/login/code');
+	assert.equal(v2.method, 'POST');
+	assert.deepEqual(v2.body, { phone });
+	assert.deepEqual(v2.qs, {});
+	const v1 = await request(1, input);
+	assert.deepEqual(v1.qs, { phone });
+});
+
+test('Label Chat is available only for legacy nodes using a custom server', async () => {
+	const input = { resource: 'chat', operation: 'labelChat', chatJid: '123@g.us', labelId: '1', labelName: 'Test' };
+	const hasLabelChat = (typeVersion) => node.description.properties.find((property) =>
+		property.name === 'operation' && NodeHelpers.displayParameter(input, property, { typeVersion }, node.description))
+		.options.some(({ value }) => value === 'labelChat');
+	assert.equal(hasLabelChat(1), true);
+	assert.equal(hasLabelChat(2), false);
+	const v1 = await request(1, input);
+	assert.equal(v1.url, host + '/chat/123@g.us/label');
+	assert.deepEqual(v1.body, { label_id: '1', label_name: 'Test', labeled: true });
+	await assert.rejects(request(2, input), /Label Chat/);
+});

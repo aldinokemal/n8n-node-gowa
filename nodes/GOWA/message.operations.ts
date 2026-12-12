@@ -7,6 +7,7 @@ import {
 import { OperationExecutor, RequestOptions } from './types';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
+import { idempotencyKey, sendHeaders } from './send.operations';
 
 export const messageOperations: INodeProperties[] = [
 	{
@@ -102,6 +103,7 @@ export const messageProperties: INodeProperties[] = [
 		description: 'The new content of the message',
 	},
 	...operationProperties('message', ['forwardMessage'], {
+		idempotencyKey,
 		forceReupload: {
 			displayName: 'Force Reupload',
 			type: 'boolean',
@@ -214,7 +216,7 @@ export const executeMessageOperation: OperationExecutor = async function (
 
 	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
 		...requestOptions,
-		headers: deviceIdHeader,
+		headers: operation === 'forwardMessage' ? sendHeaders(this, itemIndex, deviceIdHeader) : deviceIdHeader,
 		json: true,
 	});
 	return response;
