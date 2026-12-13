@@ -30,9 +30,15 @@ async function request(typeVersion, parameters) {
 		helpers: {
 			assertBinaryData: () => ({ fileName: 'a.jpg', mimeType: 'image/jpeg' }),
 			getBinaryDataBuffer: async () => Buffer.from('jpg'),
+			prepareBinaryData: async (data, name, type) => {
+				assert.equal(name, 'call.wav');
+				assert.equal(type, 'audio/wav');
+				return { data: data.toString('base64') };
+			},
 			requestWithAuthentication: async (credential, options) => {
 				assert.equal(credential, 'goWhatsappApi');
 				requests.push(options);
+				if (options.encoding === null) return Buffer.from('RIFF');
 				return options.formData ? '{"code":"SUCCESS"}' : { code: 'SUCCESS' };
 			},
 		},
@@ -122,4 +128,39 @@ test('Label Chat is available only for legacy nodes using a custom server', asyn
 	assert.equal(v1.url, host + '/chat/123@g.us/label');
 	assert.deepEqual(v1.body, { label_id: '1', label_name: 'Test', labeled: true });
 	await assert.rejects(request(2, input), /Label Chat/);
+});
+
+test('voice controls are opt-in and scoped to the version 2 device and call', async () => {
+	const params = { resource: 'call', deviceIdOverride: 'desk', callId: 'c1', mediaToken: 'fixture' };
+	const start = { ...params, operation: 'startCall', callTarget: '15550100101' };
+	assert.equal(resolve(1, start).callTarget, undefined);
+	await assert.rejects(request(1, start), /version 2/);
+	const dial = await request(2, start);
+	assert.equal(dial.url, host + '/call/start');
+	assert.deepEqual(dial.body, { target: start.callTarget });
+	assert.deepEqual(dial.headers, { 'X-Device-Id': 'desk' });
+	const answer = await request(2, { ...params, operation: 'answerCall', mediaControl: true });
+	assert.equal(answer.url, host + '/call/answer');
+	assert.deepEqual(answer.body, { call_id: 'c1', media_control: true });
+	const status = await request(2, { ...params, operation: 'getCallStatus' });
+	assert.equal(status.url, host + '/call/status');
+	assert.equal(status.method, 'GET');
+	assert.equal(status.headers['X-Call-Token'], undefined);
+	const done = await request(2, { ...params, operation: 'hangupCall' });
+	assert.equal(done.url, host + '/call/hangup');
+	assert.deepEqual(done.body, { call_id: 'c1' });
+	const media = { ...params, operation: 'controlCallMedia', mediaAction: 'start_recording' };
+	await assert.rejects(request(2, media), /every participant/);
+	const record = await request(2, { ...media, recordingConsent: true });
+	assert.deepEqual(record.headers, { 'X-Device-Id': 'desk', 'X-Call-Token': 'fixture' });
+	assert.deepEqual(record.body, { call_id: 'c1', action: 'start_recording', consent: true });
+	const play = await request(2, { ...media, mediaAction: 'play' });
+	assert.equal(play.formData.call_id, 'c1');
+	assert.equal(play.formData.action, 'play');
+	assert.ok(Buffer.isBuffer(play.formData.audio.value));
+	const download = await request(2, { ...params, operation: 'downloadCallRecording' });
+	assert.equal(download.url, host + '/call/recording');
+	assert.equal(download.encoding, null);
+	assert.equal(download.headers['X-Call-Token'], 'fixture');
+	assert.deepEqual(download.qs, { call_id: 'c1' });
 });

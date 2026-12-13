@@ -41,6 +41,11 @@ resources App and Device use the JSON body on v2 and the query on v1. Reuse
 `sendHeaders` for keyed sends, including scheduled sends and forwards.
 [The v10 feature tests](tests/v10-features.test.cjs) cover both versions.
 
+Keep native call rejection on both versions. Only version 2 exposes the
+GOWA v10.2 voice operations. Keep media tokens in headers and require
+explicit participant consent before starting a recording. Use mocked binary
+inputs and requests in the v10 feature tests. Never call a real user in CI.
+
 ## Checks
 
 Run from the repository root and select checks proportionate to the change:

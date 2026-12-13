@@ -61,7 +61,7 @@ export class Gowa implements INodeType {
 					{
 						name: 'Call',
 						value: 'call',
-						description: 'Incoming call operations',
+						description: 'Manage WhatsApp calls',
 					},
 					{
 						name: 'Chat',

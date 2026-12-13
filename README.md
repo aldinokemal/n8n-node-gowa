@@ -143,6 +143,14 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 
 - **Reject Call** - Reject a ringing call using the caller JID and call ID from the GOWA `call.offer` webhook
 
+Version 2 adds direct voice controls for GOWA v10.2.0 with
+`WHATSAPP_VOIP_ENABLED=true`. The official Docker image includes the voice plugin.
+
+- **Start Call**, **Answer Call**, **Get Call Status** and **Hang Up** use the selected device. Check status before retrying a start to avoid placing a second call.
+- Turn on **Enable Media Control** when starting or answering to get `results.media_token`. Pass that value and `results.call_id` to **Control Call Media** on the same device. Treat workflow execution history as sensitive.
+- Play a WAV or MP3 from a binary field. Start recording only after everyone agrees. **Download Call Recording** returns the completed WAV in binary field `data`. Download or delete it within ten minutes.
+- For a live microphone and speaker use the [browser dashboard](https://docs.gowaoss.dev/examples/voice-calls).
+
 ### Chat Management
 
 - **List Chats** - List chat conversations with an optional archive filter
