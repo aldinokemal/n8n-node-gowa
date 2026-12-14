@@ -122,6 +122,18 @@ test('mutations and exports keep their operation-specific parameters', () => {
 	}
 });
 
+test('Get My Groups includes participants only when enabled on v2 and keeps them across pages', async () => {
+	const params = { resource: 'user', operation: 'getMyGroups', deviceIdOverride: 'office' };
+	assert.equal(resolve(1, params).includeParticipants, undefined);
+	const rows = ['1@g.us', '2@g.us'].map(jid => ({ jid, participants: [{ jid: '3@lid' }] }));
+	const output = await run(2, [params, { ...params, includeParticipants: true, completePageSize: 1, returnAll: true }], ({ qs, headers }, i) => {
+		assert.equal(qs.participants, i === 0 ? undefined : true);
+		assert.equal(headers['X-Device-Id'], 'office');
+		return offsetPage(i === 0 ? [] : rows, qs);
+	});
+	assert.deepEqual(output[1].results.data, rows);
+});
+
 test('a saved v1 groups workflow and its full roster still work on GOWA v9', async () => {
 	const saved = JSON.parse('{"typeVersion":1,"parameters":{"resource":"user","operation":"getMyGroups","deviceIdOverride":"office"}}');
 	const legacy = envelope({ data: [{ JID: '123@g.us', Participants: [{ JID: '1@s.whatsapp.net' }] }] });

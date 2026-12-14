@@ -59,6 +59,14 @@ export const userOperations: INodeProperties[] = [
 
 export const userProperties: INodeProperties[] = [
 	{
+		displayName: 'Include Participants',
+		name: 'includeParticipants',
+		type: 'boolean',
+		displayOptions: { show: { resource: ['user'], operation: ['getMyGroups'], '@version': [2] } },
+		default: false,
+		description: 'Whether to include members of each returned group without display names. Requires a server that supports participants=true.',
+	},
+	{
 		displayName: 'User Phone',
 		name: 'userPhone',
 		type: 'string',
@@ -188,6 +196,9 @@ export const executeUserOperation: OperationExecutor = async function (
 
 		case 'getMyGroups':
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/my/groups`;
+			if (this.getNode().typeVersion >= 2 && this.getNodeParameter('includeParticipants', itemIndex, false) === true) {
+				requestOptions.qs.participants = true;
+			}
 			break;
 
 		case 'getMyNewsletters':

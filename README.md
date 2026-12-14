@@ -40,7 +40,7 @@ If a later request fails or a continuation repeats, the input item fails. With n
 
 1. Keep existing nodes on version 1 while their server runs v9. Before switching the server to v10, test a copy of the workflow with version 2 nodes on the v10 server.
 2. Copy any saved legacy limit, count, or offset into **Page Size** and **Offset** as applicable. Jobs that consumed a complete v9 collection keep it with the default **Page Size** 0. For paged lists, enable **Ambil Semua Halaman** to read every page; keep it disabled when the workflow manages continuation itself.
-3. Update expressions for the v10 data shape. For example, the registry moves from `$json.results` to `$json.results.data`. **Get My Groups** returns summaries on v10. A workflow that reads member phone numbers must select the group and use **Get Group Participants** or the existing CSV export.
+3. Update expressions for the v10 data shape. For example, the registry moves from `$json.results` to `$json.results.data`. **Get My Groups** returns summaries on v10. On servers with [#1052](https://github.com/aldinokemal/go-whatsapp-web-multidevice/pull/1052), enable **Include Participants** to read `$json.results.data[i].participants` for each group. For older servers or display names, use **Get Group Participants** or the CSV export.
 4. Verify the row count and downstream fields on a data set with more than 25 entries. A version 1 node expecting a complete v9 collection reports a migration error if it receives a v10 offset page.
 
 ## Installation
@@ -172,7 +172,7 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 - **Set Avatar** - Set user avatar image
 - **Get Business Profile** - Get business profile information
 - **Get Privacy Settings** - Get privacy settings
-- **Get My Groups** - Get list of groups the user is in
+- **Get My Groups** - List joined groups. Node v2 can include participants without display names. Page size applies to groups.
 - **Get My Newsletters** - Get list of newsletters the user follows
 - **Get My Contacts** - Get list of user contacts
 - **Check Contact** - Check if contact is on WhatsApp
