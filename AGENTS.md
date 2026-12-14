@@ -46,6 +46,17 @@ GOWA v10.2 voice operations. Keep media tokens in headers and require
 explicit participant consent before starting a recording. Use mocked binary
 inputs and requests in the v10 feature tests. Never call a real user in CI.
 
+## CSV Blast
+
+Keep the eight Send operations in [blast.operations.ts](nodes/GOWA/blast.operations.ts)
+on version 2 and require an explicit device for each item. Only a CSV file
+goes to a CSV-only preview. A full preview checks the registry sender reference
+and retains the binary inputs. Creation requires consent, the reviewed
+`sender_ref` and a stable idempotency key. Do not log multipart requests.
+Both Blast lists use `blastPageSize` (25 by default, 1–1,000) independently of
+other lists. Use synthetic recipients and mocked requests in
+[the Blast tests](tests/blast.test.cjs).
+
 ## Checks
 
 Run from the repository root and select checks proportionate to the change:

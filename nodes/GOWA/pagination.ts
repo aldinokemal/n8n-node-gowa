@@ -64,13 +64,12 @@ function nextMessageId(
 
 /** Each input item publishes one envelope, only after its requested pages succeed. */
 export async function requestList(
-	this: IExecuteFunctions, itemIndex: number, mode: ListMode, options: IRequestOptions, minSize = 1,
+	this: IExecuteFunctions, itemIndex: number, mode: ListMode, options: IRequestOptions, minSize = 1, maxSize = 100,
 ) {
 	const returnAll = this.getNodeParameter('returnAll', itemIndex, false) === true;
 	const qs = { ...options.qs };
 	const sizeKey = mode === 'before' || mode === 'after' ? 'count' : 'limit';
 	const size = qs[sizeKey] === undefined ? 25 : qs[sizeKey];
-	const maxSize = mode === 'directory' ? 50 : 100;
 	if (options.method !== 'GET') throw new NodeOperationError(this.getNode(), 'Pagination requires a GET request', { itemIndex });
 	if (!isInteger(size, minSize) || size > maxSize) {
 		throw new NodeOperationError(this.getNode(), `Page Size must be an integer between ${minSize} and ${maxSize}`, { itemIndex });

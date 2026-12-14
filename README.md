@@ -23,11 +23,11 @@ Existing version 1 workflows keep their resource and operation IDs. **Label Chat
 
 The node version is saved in the workflow as `typeVersion`. Existing version 1 nodes keep their v9 request parameters, defaults, and output. Newly added version 2 nodes support paginated GOWA v10 lists. Package releases and workflow node versions are independent.
 
-On version 2, lists that GOWA keeps whole (devices, groups, group participants and join requests, contacts, followed channels, channel live updates) return every item by default: their **Page Size** is **0**. Chats, chat messages, schedules, and the channel directory and message history fetch one page of **25** by default. Set **Page Size** to 1–100 (1–50 for the newsletter directory). Enable **Ambil Semua Halaman** to collect every remaining page from the configured starting position. Device selection, filters, and credentials apply to every page. The node returns **one GOWA envelope per input item**. Read the rows from `$json.results.data`.
+On version 2, lists that GOWA keeps whole (devices, groups, group participants and join requests, contacts, followed channels, channel live updates) return every item by default: their **Page Size** is **0**. Chats, chat messages, schedules, Blasts, Blast recipients, and the channel directory and message history fetch one page of **25** by default. Set **Page Size** to 1–100 (1–50 for the newsletter directory and 1–1,000 for Blasts and their recipients). Enable **Ambil Semua Halaman** to collect every remaining page from the configured starting position. Device selection, filters, and credentials apply to every page. The node returns **one GOWA envelope per input item**. Read the rows from `$json.results.data`.
 
 | Operations | Starting position and continuation |
 | --- | --- |
-| Device info and registry, groups, contacts, detailed contacts, followed newsletters, group members and join requests, chats and chat messages, scheduled sends, active newsletter subscriptions | **Offset** defaults to 0. The next request skips the number of matching rows already read. |
+| Device info and registry, groups, contacts, detailed contacts, followed newsletters, group members and join requests, chats and chat messages, scheduled sends, Blasts and their recipients, active newsletter subscriptions | **Offset** defaults to 0. The next request skips the number of matching rows already read. |
 | Newsletter directory search | Start with an optional cursor. Each subsequent request uses the exact `next_cursor` returned by GOWA while `has_more` is true. |
 | Newsletter messages | Start from the latest messages or a **Before** server ID. Follow `next_before` through short pages until an empty page. |
 | Newsletter message updates | Set a positive **After** server ID. Follow `next_after` with the same optional **Since** timestamp throughout. |
@@ -91,6 +91,9 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 
 - **Send Text** - Send text with optional replies, mentions, disappearing duration, and one-time scheduling
 - **List/Get/Pause/Resume/Cancel Scheduled Sends** - Manage scheduled messages for the selected device
+- **Preview Blast / Create Blast** - Validate a CSV and queue a personalized text, image, video or document for consenting recipients on version 2
+- **List Blasts / Get Blast / List Blast Recipients** - Track progress and individual outcomes on version 2
+- **Pause Blast / Resume Blast / Cancel Blast** - Control pending recipients on version 2
 - **Send Link** - Send links with optional caption
 - **Send Media** - Send media files (image, audio, video, or any file) with optional caption
 - **Send Interactive Message** - Send experimental buttons, lists, or carousel cards using GOWA’s interactive message schema
@@ -222,6 +225,23 @@ rebuilds the package and applies the publish-time lint rules.
 4. Execute the node and use the returned schedule ID to look up, pause, resume, or cancel the send
 
 GOWA v9.10.0 does not deduplicate repeated schedule creation or message forwarding requests. Leave n8n's **Retry On Fail** disabled for these operations. After a timeout, check **List Scheduled Sends** or the destination chat before retrying.
+
+### Example: Preview and Create a Blast
+
+Use a version 2 node with a GOWA server that advertises `blast_sends: true` at `GET /app/info`. Set an explicit **Device ID** on the node or its credential. Each input item represents one campaign. Supply one binary CSV in the `data` field, for example:
+
+```csv
+phone,name
+12025550101,Ayu
+12025550102,Budi
+```
+
+1. Choose **Send → Preview Blast**. Turn on **Check CSV Only** to inspect the columns and format without sending anything. For a full preview, turn it off, enter a name and use a template such as `Hi {{name}}` in fixed-text mode. For image, video or file, supply the shared attachment in the `media` binary field with its correct MIME type. The template becomes an optional caption.
+2. Set **Interval (Seconds)** to 2–60. For a scheduled start, set **Scheduled At** and an IANA **Timezone**, such as `Asia/Jakarta`. The full preview checks the selected device's sender reference and passes the input binaries through. Review the sending account, sample messages and counts. Fix invalid rows before creating a campaign.
+3. Connect **Send → Create Blast** with the same settings, binary fields and device. Map **Sender Reference** to `{{ $json.results.sender_ref }}` from the full preview. Confirm **Recipients Have Consented** only after verifying that everyone opted in. Set a unique **Idempotency Key** of 1–255 printable ASCII characters and keep it stable on retries. A change of account or a conflicting key can return HTTP 409. Check the original campaign before retrying.
+4. Use `results.id` as **Blast ID** in **Get Blast**, **List Blast Recipients**, **Pause Blast**, **Resume Blast** or **Cancel Blast**. A send in progress may finish after cancellation. A recipient marked `sent` has a server acknowledgement. Check delivery separately. GOWA does not automatically retry `unknown` outcomes.
+
+Protect execution data containing recipient details, message content or attachments. The node uses the same REST calls for SQLite and PostgreSQL. Keep database credentials on GOWA.
 
 ### Example: Retry Sends Safely
 

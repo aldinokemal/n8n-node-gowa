@@ -13,7 +13,7 @@ export const listOperations = {
 	},
 	group: { getGroupParticipants: 'offset', getParticipantRequests: 'offset' },
 	chat: { listChats: 'offset', getChatMessages: 'offset' },
-	send: { listScheduledSends: 'offset' },
+	send: { listScheduledSends: 'offset', listBlasts: 'offset', listBlastRecipients: 'offset' },
 	newsletter: {
 		listNewsletterLiveUpdates: 'offset',
 		searchNewsletterDirectory: 'directory',
@@ -23,11 +23,16 @@ export const listOperations = {
 } as const;
 
 const modes = new Map<string, ListMode>(Object.values(listOperations).flatMap(Object.entries));
-const pagedInV9 = new Set(['listChats', 'getChatMessages', 'listScheduledSends']);
+const paged = new Set(['listChats', 'getChatMessages', 'listScheduledSends', 'listBlasts', 'listBlastRecipients']);
+
+export function pageMaximum(operation: string): number {
+	if (operation === 'listBlasts' || operation === 'listBlastRecipients') return 1000;
+	return modes.get(operation) === 'directory' ? 50 : 100;
+}
 
 /** Offset lists GOWA returns whole when the size is 0; the others are database pages. */
 export function isCompleteList(operation: string): boolean {
-	return modes.get(operation) === 'offset' && !pagedInV9.has(operation);
+	return modes.get(operation) === 'offset' && !paged.has(operation);
 }
 
 /**
@@ -37,6 +42,7 @@ export function isCompleteList(operation: string): boolean {
  */
 export function pageSizeParameter(operation: string): string {
 	if (isCompleteList(operation)) return 'completePageSize';
+	if (pageMaximum(operation) === 1000) return 'blastPageSize';
 	return modes.get(operation) === 'directory' ? 'directoryPageSize' : 'pageSize';
 }
 
@@ -69,5 +75,5 @@ export async function requestOperation(
 	if (mode === 'offset') {
 		qs.offset = this.getNodeParameter('pageOffset', itemIndex, 0) as number;
 	}
-	return requestList.call(this, itemIndex, mode, { ...options, qs }, complete ? 0 : 1);
+	return requestList.call(this, itemIndex, mode, { ...options, qs }, complete ? 0 : 1, pageMaximum(operation));
 }

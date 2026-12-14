@@ -1,6 +1,6 @@
 import type { INodeProperties } from 'n8n-workflow';
 
-import { isCompleteList, listOperations, pageSizeParameter } from './versioned-list';
+import { isCompleteList, listOperations, pageMaximum, pageSizeParameter } from './versioned-list';
 
 export const listProperties: INodeProperties[] = Object.entries(listOperations).flatMap(
 	([resource, operations]) => {
@@ -31,8 +31,8 @@ export const listProperties: INodeProperties[] = Object.entries(listOperations).
 				displayOptions: showFor(complete.map(([name]) => name)),
 			});
 		}
-		for (const maximum of [50, 100]) {
-			const names = entries.filter(([name, mode]) => !isCompleteList(name) && (mode === 'directory' ? 50 : 100) === maximum);
+		for (const maximum of [50, 100, 1000]) {
+			const names = entries.filter(([name]) => !isCompleteList(name) && pageMaximum(name) === maximum);
 			if (names.length === 0) continue;
 			fields.push({
 				displayName: 'Page Size',

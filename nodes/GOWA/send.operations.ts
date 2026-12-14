@@ -8,6 +8,7 @@ import { OperationExecutor, RequestOptions } from './types';
 import { getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
+import { blastOptions, blastProperties, executeBlastOperation } from './blast.operations';
 
 export const idempotencyKey: Omit<INodeProperties, 'name'> = {
 	displayOptions: { show: { '@version': [2] } },
@@ -28,63 +29,66 @@ export function sendHeaders(context: IExecuteFunctions, itemIndex: number, heade
 	return { ...headers, 'Idempotency-Key': key };
 }
 
-export const sendOperations: INodeProperties[] = [
-	{
-		displayName: 'Operation',
-		name: 'operation',
-		type: 'options',
-		noDataExpression: true,
-		displayOptions: {
-			show: {
-				resource: ['send'],
-			},
-		},
-		options: operationOptions({
-			cancelScheduledSend: [
-				'Cancel Scheduled Send',
-				'Cancel a scheduled send',
-				'Cancel a scheduled message',
-			],
-			getScheduledSend: ['Get Scheduled Send', 'Get a scheduled send', 'Get details of a scheduled message'],
-			listScheduledSends: [
-				'List Scheduled Sends',
-				'List scheduled sends',
-				'List scheduled messages for the selected device',
-			],
-			pauseScheduledSend: ['Pause Scheduled Send', 'Pause a scheduled send', 'Pause a scheduled message'],
-			resumeScheduledSend: [
-				'Resume Scheduled Send',
-				'Resume a scheduled send',
-				'Resume a paused scheduled message',
-			],
-			sendChatPresence: [
-				'Send Chat Presence',
-				'Send chat presence typing indicator',
-				'Send typing indicator to start or stop showing that you are composing a message',
-			],
-			sendContact: ['Send Contact', 'Send a contact'],
-			sendInteractive: [
-				'Send Interactive Message',
-				'Send an interactive message',
-				'Send experimental WhatsApp buttons, lists, or carousel cards',
-			],
-			sendLink: ['Send Link', 'Send a link'],
-			sendLocation: ['Send Location', 'Send a location'],
-			sendMedia: ['Send Media', 'Send media files', 'Send media files (image, audio, video, or any file)'],
-			sendPoll: ['Send Poll', 'Send a poll', 'Send a poll with multiple options'],
-			sendPresence: ['Send Presence', 'Send presence status'],
-			sendSticker: [
-				'Send Sticker',
-				'Send a sticker',
-				'Send sticker with automatic conversion to WebP format',
-			],
-			sendText: ['Send Text', 'Send a text message'],
-		}),
-		default: 'sendText',
-	},
-];
+const blastIds = blastOptions.map(({ value }) => String(value));
+
+export const sendOperations: INodeProperties[] = [1, 2].map((version) => ({
+	displayName: 'Operation',
+	name: 'operation',
+	type: 'options',
+	noDataExpression: true,
+	displayOptions: { show: { resource: ['send'], '@version': [version] } },
+	options: [...(version === 2 ? blastOptions : []), ...operationOptions({
+		cancelScheduledSend: [
+			'Cancel Scheduled Send',
+			'Cancel a scheduled send',
+			'Cancel a scheduled message',
+		],
+		getScheduledSend: ['Get Scheduled Send', 'Get a scheduled send', 'Get details of a scheduled message'],
+		listScheduledSends: [
+			'List Scheduled Sends',
+			'List scheduled sends',
+			'List scheduled messages for the selected device',
+		],
+		pauseScheduledSend: ['Pause Scheduled Send', 'Pause a scheduled send', 'Pause a scheduled message'],
+		resumeScheduledSend: [
+			'Resume Scheduled Send',
+			'Resume a scheduled send',
+			'Resume a paused scheduled message',
+		],
+		sendChatPresence: [
+			'Send Chat Presence',
+			'Send chat presence typing indicator',
+			'Send typing indicator to start or stop showing that you are composing a message',
+		],
+		sendContact: ['Send Contact', 'Send a contact'],
+		sendInteractive: [
+			'Send Interactive Message',
+			'Send an interactive message',
+			'Send experimental WhatsApp buttons, lists, or carousel cards',
+		],
+		sendLink: ['Send Link', 'Send a link'],
+		sendLocation: ['Send Location', 'Send a location'],
+		sendMedia: ['Send Media', 'Send media files', 'Send media files (image, audio, video, or any file)'],
+		sendPoll: ['Send Poll', 'Send a poll', 'Send a poll with multiple options'],
+		sendPresence: ['Send Presence', 'Send presence status'],
+		sendSticker: [
+			'Send Sticker',
+			'Send a sticker',
+			'Send sticker with automatic conversion to WebP format',
+		],
+		sendText: ['Send Text', 'Send a text message'],
+	})].sort((a, b) => a.name.localeCompare(b.name)),
+	default: 'sendText',
+}));
 
 export const sendProperties: INodeProperties[] = [
+	...blastProperties,
+	...operationProperties('send', ['createBlast'], {
+		idempotencyKey: {
+			...idempotencyKey, required: true,
+			description: 'Unique key for this Blast. Reuse it only when retrying an identical submission.',
+		},
+	}),
 	...operationProperties('send', [
 		'sendText',
 		'sendContact',
@@ -395,7 +399,7 @@ export const sendProperties: INodeProperties[] = [
 			},
 			hide: {
 				operation: [
-					'cancelScheduledSend', 'getScheduledSend', 'listScheduledSends',
+					...blastIds, 'cancelScheduledSend', 'getScheduledSend', 'listScheduledSends',
 					'pauseScheduledSend', 'resumeScheduledSend', 'sendInteractive',
 				],
 			},
@@ -796,6 +800,13 @@ export const executeSendOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
+	if (blastIds.includes(operation)) {
+		if (this.getNode().typeVersion < 2) throw new NodeOperationError(this.getNode(), 'Blast requires node version 2', { itemIndex });
+		const credentials = await this.getCredentials('goWhatsappApi', itemIndex);
+		const headers = getDeviceIdHeader(this, itemIndex, credentials);
+		return executeBlastOperation.call(this, operation, itemIndex, String(credentials.hostUrl || 'http://localhost:3000'),
+			operation === 'createBlast' ? sendHeaders(this, itemIndex, headers) : headers);
+	}
 	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
