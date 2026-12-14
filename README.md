@@ -228,7 +228,7 @@ GOWA v9.10.0 does not deduplicate repeated schedule creation or message forwardi
 
 ### Example: Preview and Create a Blast
 
-Use a version 2 node with a GOWA server that advertises `blast_sends: true` at `GET /app/info`. Set an explicit **Device ID** on the node or its credential. Each input item represents one campaign. Supply one binary CSV in the `data` field, for example:
+Package 4.2.0 adds [CSV Blast](https://docs.gowaoss.dev/examples/scheduled-sends#gowa-blast) to workflow node version 2 for GOWA v10.3.0. Check that `GET /app/info` reports `results.blast_sends: true`. Set an explicit **Device ID** on the node or its credential. Each input item represents one campaign. Supply one binary CSV in the `data` field, for example:
 
 ```csv
 phone,name
