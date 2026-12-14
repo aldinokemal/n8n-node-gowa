@@ -179,9 +179,10 @@ export async function executeBlastOperation(
 		if (kind === 'text' && !formData.template.trim()) throw fail('Template is required for a text Blast');
 		if (kind !== 'text') formData[kind] = await binary(param('blastMediaField'));
 		formData.interval_seconds = String(this.getNodeParameter('blastInterval', itemIndex, 2));
-		const start = param('blastScheduledAt');
+		const start = this.getNodeParameter('blastScheduledAt', itemIndex, '');
 		if (start) {
-			formData.scheduled_at = start;
+			// Multipart expects text. Luxon DateTime already stringifies to ISO with its offset.
+			formData.scheduled_at = start instanceof Date ? start.toISOString() : String(start);
 			formData.timezone = param('blastTimezone');
 		}
 		if (!create) {

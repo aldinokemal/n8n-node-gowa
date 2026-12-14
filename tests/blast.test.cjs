@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { NodeHelpers } = require('n8n-workflow');
+const { Expression, NodeHelpers } = require('n8n-workflow');
 const { Gowa } = require('../dist/nodes/GOWA/Gowa.node.js');
 
 const node = new Gowa();
@@ -30,7 +30,12 @@ async function run(inputs, send, { typeVersion = 2, deviceId = 'desk +1' } = {})
 		getNode: () => ({ name: 'GOWA', typeVersion }),
 		getInputData: () => items,
 		getCredentials: async (_name, i) => ({ hostUrl: i === 0 ? host : host + '/other', deviceId }),
-		getNodeParameter: (name, i, fallback) => params[i][name] ?? fallback,
+		getNodeParameter: (name, i, fallback) => {
+			const value = params[i][name] ?? fallback;
+			// Expressions produce runtime objects after the saved parameters are loaded.
+			return typeof value === 'string' && value.startsWith('=')
+				? new Expression('UTC').resolveSimpleParameterValue(value, {}) : value;
+		},
 		continueOnFail: () => false,
 		helpers: {
 			assertBinaryData: (i, key) => items[i].binary[key],
@@ -110,6 +115,25 @@ test('create sends the confirmed reference, retry key and exactly one scheduled 
 	assert.deepEqual(formData.video.value, Buffer.from('media-0'));
 	assert.deepEqual(formData.recipients_csv.value, Buffer.from('data-0'));
 	assert.equal(item.json.results.id, 'new');
+});
+
+test('scheduled previews and creates serialize date expressions and preserve RFC3339 text', async () => {
+	const timestamp = '2030-01-01T09:00:00+07:00';
+	const fields = [
+		[timestamp, timestamp],
+		[`={{ DateTime.fromISO("${timestamp}", { setZone: true }) }}`, '2030-01-01T09:00:00.000+07:00'],
+		[`={{ new Date("${timestamp}") }}`, '2030-01-01T02:00:00.000Z'],
+	];
+	for (const operation of [preview, create]) {
+		const actual = [];
+		await run(fields.map(([blastScheduledAt]) => ({
+			...operation, blastScheduledAt, blastMessageType: 'video', blastTimezone: 'Asia/Jakarta',
+		})), (request) => {
+			if (request.formData) actual.push(request.formData.scheduled_at);
+			return envelope({ sender_ref: 'sender-a' });
+		});
+		assert.deepEqual(actual, fields.map(([, expected]) => expected));
+	}
 });
 
 test('create refuses missing consent, sender, key or explicit device before queuing', async () => {
