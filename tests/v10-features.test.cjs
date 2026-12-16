@@ -213,6 +213,10 @@ test('v2 action routes encode device IDs once and use each input item for auth',
 		{ resource: 'message', operation: 'voteInPoll', phoneOrGroupId: phone, messageId: 'p1', voteOptions: '["One"]' },
 		{ resource: 'send', operation: 'sendText', phoneNumber: 'status@broadcast', message: 'Hi' },
 		{ resource: 'send', operation: 'sendLink', phoneNumber: phone, link: host, caption: 'Hi' },
+		{ resource: 'call', operation: 'hangupCall', callId: 'c1' },
+		{ resource: 'call', operation: 'getCallStatus' },
+		{ resource: 'call', operation: 'controlCallMedia', mediaAction: 'play', callId: 'c2', mediaToken: 'fixture' },
+		{ resource: 'call', operation: 'downloadCallRecording', callId: 'c3', mediaToken: 'fixture' },
 	].map((item) => resolve(2, item));
 	const seen = [];
 	await node.execute.call({
@@ -221,10 +225,15 @@ test('v2 action routes encode device IDs once and use each input item for auth',
 		getCredentials: async (_name, i = 0) => ({ hostUrl: host + '/' + i, deviceId: 'desk +%' + i }),
 		getNodeParameter: (key, i, fallback) => inputs[i][key] ?? fallback,
 		continueOnFail: () => false,
-		helpers: { requestWithAuthentication: async (_name, req, _options, i = 0) => {
-			seen.push([i, req.url.split('/')[4], req.headers['X-Device-Id']]);
-			return { code: 'SUCCESS' };
-		} },
+		helpers: {
+			assertBinaryData: () => ({ fileName: 'sample.wav', mimeType: 'audio/wav' }),
+			getBinaryDataBuffer: async () => Buffer.from('RIFF'),
+			prepareBinaryData: async (data) => ({ data: data.toString('base64') }),
+			requestWithAuthentication: async (_name, req, _options, i = 0) => {
+				seen.push([i, req.url.split('/')[4], req.headers['X-Device-Id']]);
+				return req.encoding === null ? Buffer.from('RIFF') : { code: 'SUCCESS' };
+			},
+		},
 	});
 	assert.deepEqual(seen, inputs.map((_, i) => [i, String(i), i ? 'desk%20%2B%25' + i : 'desk%2B1']));
 	const status = await request(2, { resource: 'app', operation: 'getStatus', deviceIdOverride: 'desk+1' });
