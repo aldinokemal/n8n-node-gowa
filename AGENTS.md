@@ -52,6 +52,8 @@ Keep native call rejection on both versions. Only version 2 exposes the
 GOWA v10.2 voice operations. Keep media tokens in headers and require
 explicit participant consent before starting a recording. Use mocked binary
 inputs and requests in the v10 feature tests. Never call a real user in CI.
+Keep Start and Answer voice-only. Version 2 passes video status and frame
+counts through to workflows. Never request or persist browser attach tokens.
 
 ## CSV Blast
 

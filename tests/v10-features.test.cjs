@@ -165,6 +165,43 @@ test('voice controls are opt-in and scoped to the version 2 device and call', as
 	assert.deepEqual(download.qs, { call_id: 'c1' });
 });
 
+test('video calls keep their status fields but browser attach tokens stay out of workflow history', async () => {
+	const inputs = [
+		{ operation: 'getCallStatus' },
+		{ operation: 'startCall', callTarget: phone },
+		{ operation: 'answerCall', callId: 'c1' },
+		{ operation: 'answerCall', mediaControl: true, callId: 'c2' },
+	];
+	const seen = [];
+	const [results] = await node.execute.call({
+		getNode: () => ({ name: 'GOWA', typeVersion: 2 }),
+		getInputData: () => inputs.map(() => ({ json: { results: { video: true } } })),
+		getCredentials: async () => ({ hostUrl: host, deviceId: 'desk' }),
+		getNodeParameter: (key, i, fallback) => key === 'resource' ? 'call' : inputs[i][key] ?? fallback,
+		continueOnFail: () => true,
+		helpers: {
+			requestWithAuthentication: async (_name, options) => {
+				seen.push([options.url, options.body]);
+					if (options.body?.call_id === 'c1') throw new Error('409 video must match the incoming offer');
+				const status = options.method === 'GET'
+					? { call_id: 'c1', video: true, received_video_frames: 17 }
+					: { call_id: 'c2', media_token: 'opt-in' };
+				return { results: { ...status, video_token: 'browser', audio_token: 'browser' } };
+			},
+		},
+	});
+	assert.deepEqual(seen, [
+		[host + '/call/status', undefined],
+		[host + '/call/start', { target: phone }],
+		[host + '/call/answer', { call_id: 'c1' }],
+		[host + '/call/answer', { call_id: 'c2', media_control: true }],
+	]);
+	assert.deepEqual(results[0].json.results, { call_id: 'c1', video: true, received_video_frames: 17 });
+	assert.equal(results[1].json.results.video_token, undefined);
+	assert.match(results[2].json.error, /409/);
+	assert.deepEqual(results[3].json.results, { call_id: 'c2', media_token: 'opt-in' });
+});
+
 test('version 2 account, group, poll and chat actions keep the selected device', async () => {
 	const groupId = '123@g.us';
 	for (const [input, path, body] of [

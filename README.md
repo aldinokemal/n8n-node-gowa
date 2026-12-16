@@ -173,7 +173,8 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 - **Start Call**, **Answer Call**, **Get Call Status** and **Hang Up** use the selected device. Check status before retrying a start to avoid placing a second call.
 - Turn on **Enable Media Control** when starting or answering to get `results.media_token`. Pass that value and `results.call_id` to **Control Call Media** on the same device. Treat workflow execution history as sensitive.
 - Play a WAV or MP3 from a binary field. Start recording only after everyone agrees. **Download Call Recording** returns the completed WAV in binary field `data`. Download or delete it within ten minutes.
-- For a live microphone and speaker use the [browser dashboard](https://docs.gowaoss.dev/examples/voice-calls).
+- On servers with experimental video support, check `results.video` from **Get Call Status** before answering. Route video offers to the [browser dashboard](https://docs.gowaoss.dev/examples/voice-calls) or use **Reject Call**. **Hang Up** also works on active video calls. The optional `results.received_video_frames` counts incoming frames at the server.
+- **Start Call** and **Answer Call** handle voice only. Live video needs two WebSocket connections in a browser. The node never requests or returns browser audio or video tokens. Playback and recording cover audio only.
 
 ### Chat Management
 
