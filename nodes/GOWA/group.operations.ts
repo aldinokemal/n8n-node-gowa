@@ -6,145 +6,160 @@ import {
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
 import { getOperationCredentials, requestOperation } from './versioned-list';
+import { operationProperties, versionedOperations } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
-export const groupOperations: INodeProperties[] = [
-	{
-		displayName: 'Operation',
-		name: 'operation',
-		type: 'options',
-		noDataExpression: true,
-		displayOptions: {
-			show: {
-				resource: ['group'],
-			},
+export const groupOperations = versionedOperations(
+	'group',
+	'createGroup',
+	[
+		{
+			name: 'Add Participant',
+			value: 'addParticipant',
+			description: 'Add participant to group',
+			action: 'Add participant to group',
 		},
-		options: [
-			{
-				name: 'Add Participant',
-				value: 'addParticipant',
-				description: 'Add participant to group',
-				action: 'Add participant to group',
-			},
-			{
-				name: 'Approve Participant Request',
-				value: 'approveParticipantRequest',
-				description: 'Approve participant request to join group',
-				action: 'Approve participant request to join group',
-			},
-			{
-				name: 'Create Group',
-				value: 'createGroup',
-				description: 'Create a new group',
-				action: 'Create a new group',
-			},
-			{
-				name: 'Demote Participant',
-				value: 'demoteParticipant',
-				description: 'Demote participant from admin',
-				action: 'Demote participant from admin',
-			},
-			{
-				name: 'Export Group Participants',
-				value: 'exportGroupParticipants',
-				description: 'Export group participants as CSV',
-				action: 'Export group participants as CSV',
-			},
-			{
-				name: 'Get Group Info',
-				value: 'getGroupInfo',
-				description: 'Get information about a group',
-				action: 'Get group info',
-			},
-			{
-				name: 'Get Group Info From Link',
-				value: 'getGroupInfoFromLink',
-				description: 'Get group information from invitation link',
-				action: 'Get group info from link',
-			},
-			{
-				name: 'Get Group Invite Link',
-				value: 'getGroupInviteLink',
-				description: 'Get or reset group invite link',
-				action: 'Get or reset group invite link',
-			},
-			{
-				name: 'Get Group Participants',
-				value: 'getGroupParticipants',
-				description: 'Get list of participants in a group',
-				action: 'Get list of participants in a group',
-			},
-			{
-				name: 'Get Participant Requests',
-				value: 'getParticipantRequests',
-				description: 'Get list of participant requests to join group',
-				action: 'Get list of participant requests to join group',
-			},
-			{
-				name: 'Join Group With Link',
-				value: 'joinGroupWithLink',
-				description: 'Join group using invite link',
-				action: 'Join group using invite link',
-			},
-			{
-				name: 'Leave Group',
-				value: 'leaveGroup',
-				description: 'Leave a group',
-				action: 'Leave a group',
-			},
-			{
-				name: 'Promote Participant',
-				value: 'promoteParticipant',
-				description: 'Promote participant to admin',
-				action: 'Promote participant to admin',
-			},
-			{
-				name: 'Reject Participant Request',
-				value: 'rejectParticipantRequest',
-				description: 'Reject participant request to join group',
-				action: 'Reject participant request to join group',
-			},
-			{
-				name: 'Remove Participant',
-				value: 'removeParticipant',
-				description: 'Remove participant from group',
-				action: 'Remove participant from group',
-			},
-			{
-				name: 'Set Group Announce Mode',
-				value: 'setGroupAnnounce',
-				description: 'Enable/disable announce mode so only admins can send messages',
-				action: 'Set group announce mode',
-			},
-			{
-				name: 'Set Group Locked Status',
-				value: 'setGroupLocked',
-				description: 'Lock/unlock group so only admins can modify group info',
-				action: 'Set group locked status',
-			},
-			{
-				name: 'Set Group Name',
-				value: 'setGroupName',
-				action: 'Set group name',
-			},
-			{
-				name: 'Set Group Photo',
-				value: 'setGroupPhoto',
-				description: 'Set or remove group photo',
-				action: 'Set group photo',
-			},
-			{
-				name: 'Set Group Topic',
-				value: 'setGroupTopic',
-				description: 'Set or remove group topic/description',
-				action: 'Set group topic',
-			},
-		],
-		default: 'createGroup',
-	},
-];
+		{
+			name: 'Approve Participant Request',
+			value: 'approveParticipantRequest',
+			description: 'Approve participant request to join group',
+			action: 'Approve participant request to join group',
+		},
+		{
+			name: 'Create Group',
+			value: 'createGroup',
+			description: 'Create a new group',
+			action: 'Create a new group',
+		},
+		{
+			name: 'Demote Participant',
+			value: 'demoteParticipant',
+			description: 'Demote participant from admin',
+			action: 'Demote participant from admin',
+		},
+		{
+			name: 'Export Group Participants',
+			value: 'exportGroupParticipants',
+			description: 'Export group participants as CSV',
+			action: 'Export group participants as CSV',
+		},
+		{
+			name: 'Get Group Info',
+			value: 'getGroupInfo',
+			description: 'Get information about a group',
+			action: 'Get group info',
+		},
+		{
+			name: 'Get Group Info From Link',
+			value: 'getGroupInfoFromLink',
+			description: 'Get group information from invitation link',
+			action: 'Get group info from link',
+		},
+		{
+			name: 'Get Group Invite Link',
+			value: 'getGroupInviteLink',
+			description: 'Get or reset group invite link',
+			action: 'Get or reset group invite link',
+		},
+		{
+			name: 'Get Group Participants',
+			value: 'getGroupParticipants',
+			description: 'Get list of participants in a group',
+			action: 'Get list of participants in a group',
+		},
+		{
+			name: 'Get Participant Requests',
+			value: 'getParticipantRequests',
+			description: 'Get list of participant requests to join group',
+			action: 'Get list of participant requests to join group',
+		},
+		{
+			name: 'Join Group With Link',
+			value: 'joinGroupWithLink',
+			description: 'Join group using invite link',
+			action: 'Join group using invite link',
+		},
+		{
+			name: 'Leave Group',
+			value: 'leaveGroup',
+			description: 'Leave a group',
+			action: 'Leave a group',
+		},
+		{
+			name: 'Promote Participant',
+			value: 'promoteParticipant',
+			description: 'Promote participant to admin',
+			action: 'Promote participant to admin',
+		},
+		{
+			name: 'Reject Participant Request',
+			value: 'rejectParticipantRequest',
+			description: 'Reject participant request to join group',
+			action: 'Reject participant request to join group',
+		},
+		{
+			name: 'Remove Participant',
+			value: 'removeParticipant',
+			description: 'Remove participant from group',
+			action: 'Remove participant from group',
+		},
+		{
+			name: 'Set Group Announce Mode',
+			value: 'setGroupAnnounce',
+			description: 'Enable/disable announce mode so only admins can send messages',
+			action: 'Set group announce mode',
+		},
+		{
+			name: 'Set Group Join Approval',
+			value: 'setGroupJoinApproval',
+			action: 'Set group join approval',
+		},
+		{
+			name: 'Set Group Locked Status',
+			value: 'setGroupLocked',
+			description: 'Lock/unlock group so only admins can modify group info',
+			action: 'Set group locked status',
+		},
+		{
+			name: 'Set Group Member Add Mode',
+			value: 'setGroupMemberAddMode',
+			action: 'Choose who can add group members',
+		},
+		{
+			name: 'Set Group Name',
+			value: 'setGroupName',
+			action: 'Set group name',
+		},
+		{
+			name: 'Set Group Photo',
+			value: 'setGroupPhoto',
+			description: 'Set or remove group photo',
+			action: 'Set group photo',
+		},
+		{
+			name: 'Set Group Topic',
+			value: 'setGroupTopic',
+			description: 'Set or remove group topic/description',
+			action: 'Set group topic',
+		},
+	],
+);
 
 export const groupProperties: INodeProperties[] = [
+	...operationProperties('group', ['setGroupMemberAddMode'], {
+		memberAddMode: {
+			displayName: 'Who Can Add Members', type: 'options', default: 'admin_add',
+			displayOptions: { show: { '@version': [2] } },
+			options: [{ name: 'Admins Only', value: 'admin_add' }, { name: 'All Members', value: 'all_member_add' }],
+		},
+	}),
+	...operationProperties('group', ['setGroupJoinApproval'], {
+		joinApproval: {
+			displayName: 'Require Join Approval', type: 'boolean', default: true,
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Whether an admin must approve new members',
+		},
+	}),
 	{
 		displayName: 'Group Title',
 		name: 'groupTitle',
@@ -195,7 +210,7 @@ export const groupProperties: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				resource: ['group'],
-				operation: ['addParticipant', 'removeParticipant', 'promoteParticipant', 'demoteParticipant', 'leaveGroup', 'getGroupInfo', 'getGroupParticipants', 'getGroupInviteLink', 'exportGroupParticipants', 'getParticipantRequests', 'approveParticipantRequest', 'rejectParticipantRequest', 'setGroupName', 'setGroupLocked', 'setGroupAnnounce', 'setGroupTopic', 'setGroupPhoto'],
+				operation: ['addParticipant', 'removeParticipant', 'promoteParticipant', 'demoteParticipant', 'leaveGroup', 'getGroupInfo', 'getGroupParticipants', 'getGroupInviteLink', 'exportGroupParticipants', 'getParticipantRequests', 'approveParticipantRequest', 'rejectParticipantRequest', 'setGroupName', 'setGroupLocked', 'setGroupAnnounce', 'setGroupJoinApproval', 'setGroupMemberAddMode', 'setGroupTopic', 'setGroupPhoto'],
 			},
 		},
 		default: '',
@@ -322,7 +337,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -463,6 +478,18 @@ export const executeGroupOperation: OperationExecutor = async function (
 			requestOptions.body.locked = locked;
 			break;
 
+		case 'setGroupJoinApproval':
+			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/join-approval`;
+			requestOptions.body.group_id = this.getNodeParameter('groupId', itemIndex);
+			requestOptions.body.join_approval = this.getNodeParameter('joinApproval', itemIndex);
+			break;
+
+		case 'setGroupMemberAddMode':
+			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/member-add-mode`;
+			requestOptions.body.group_id = this.getNodeParameter('groupId', itemIndex);
+			requestOptions.body.member_add_mode = this.getNodeParameter('memberAddMode', itemIndex);
+			break;
+
 		case 'setGroupAnnounce':
 			const announceGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const announce = this.getNodeParameter('announce', itemIndex) as boolean;
@@ -500,7 +527,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 				};
 			}
 
-			const photoResponse = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			const photoResponse = await requestOperation.call(this, itemIndex, operation, {
 				method: 'POST' as IHttpRequestMethods,
 				url: fullUrl,
 				headers: deviceIdHeader,

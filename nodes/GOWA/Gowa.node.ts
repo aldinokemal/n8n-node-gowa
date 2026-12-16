@@ -16,6 +16,7 @@ import { executeGroupOperation, groupOperations, groupProperties } from './group
 import { executeUserOperation, userOperations, userProperties } from './user.operations';
 import { executeChatOperation, chatOperations, chatProperties } from './chat.operations';
 import { executeNewsletterOperation, newsletterOperations, newsletterProperties } from './newsletter.operations';
+import { v2Only } from './properties';
 import { listProperties } from './list-properties';
 
 export class Gowa implements INodeType {
@@ -142,6 +143,10 @@ export class Gowa implements INodeType {
 			try {
 				const resource = this.getNodeParameter('resource', i) as string;
 				const operation = this.getNodeParameter('operation', i) as string;
+
+				if (this.getNode().typeVersion < 2 && v2Only.has(operation)) {
+					throw new NodeOperationError(this.getNode(), 'This operation requires node version 2', { itemIndex: i });
+				}
 
 				let responseData: any;
 

@@ -46,10 +46,9 @@ export function pageSizeParameter(operation: string): string {
 	return modes.get(operation) === 'directory' ? 'directoryPageSize' : 'pageSize';
 }
 
-// Resolve the host and device with the same input item used to authenticate every page.
-export function getOperationCredentials(this: IExecuteFunctions, operation: string, itemIndex: number) {
-	const paginated = modes.has(operation) && this.getNode().typeVersion >= 2;
-	return this.getCredentials('goWhatsappApi', paginated ? itemIndex : undefined);
+// Resolve the host, device and authentication against the same input item.
+export function getOperationCredentials(this: IExecuteFunctions, itemIndex: number) {
+	return this.getCredentials('goWhatsappApi', this.getNode().typeVersion >= 2 ? itemIndex : undefined);
 }
 
 export async function requestOperation(
@@ -60,7 +59,9 @@ export async function requestOperation(
 ): Promise<any> {
 	const mode = modes.get(operation);
 	if (!mode || this.getNode().typeVersion < 2) {
-		const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', options);
+		const response = await this.helpers.requestWithAuthentication.call(
+			this, 'goWhatsappApi', options, undefined, this.getNode().typeVersion >= 2 ? itemIndex : undefined,
+		);
 		if (isCompleteList(operation) && response?.results?.pagination) {
 			throw new NodeOperationError(this.getNode(),
 				'This workflow expects the complete GOWA v9 list. Upgrade this node to version 2 and review the v10 output fields before running it again.',

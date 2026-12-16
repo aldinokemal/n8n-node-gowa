@@ -305,19 +305,16 @@ export const sendProperties: INodeProperties[] = [
 		description: 'URL of the media to send',
 	},
 
-	{
-		displayName: 'Caption',
-		name: 'caption',
-		type: 'string',
-		displayOptions: {
-			show: {
-				resource: ['send'],
-				operation: ['sendMedia', 'sendLink'],
-			},
+	...operationProperties('send', ['sendMedia'], {
+		caption: { displayName: 'Caption', type: 'string', default: '', description: 'Caption for the media' },
+	}),
+	...[1, 2].flatMap((version) => operationProperties('send', ['sendLink'], {
+		caption: {
+			displayName: 'Caption', type: 'string', default: '', required: version === 2,
+			displayOptions: { show: { '@version': [version] } },
+			description: 'Text to send with the link',
 		},
-		default: '',
-		description: 'Caption for the media or link',
-	},
+	})),
 	{
 		displayName: 'Contact Name',
 		name: 'contactName',
@@ -573,6 +570,47 @@ export const sendProperties: INodeProperties[] = [
 		'sendSticker',
 		'sendInteractive',
 	], { idempotencyKey }),
+	...operationProperties('send', ['sendLink'], {
+		previewTitle: {
+			displayName: 'Preview Title', type: 'string', default: '',
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Leave all three preview fields blank to use automatic page metadata',
+		},
+		previewDescription: {
+			displayName: 'Preview Description', type: 'string', default: '',
+			displayOptions: { show: { '@version': [2] } },
+		},
+		previewThumbnailUrl: {
+			displayName: 'Preview Thumbnail URL', type: 'string', default: '',
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Public HTTP or HTTPS URL of a JPEG, PNG or WebP image',
+		},
+	}),
+	...operationProperties('send', ['sendText'], {
+		statusBackground: {
+			displayName: 'Status Background Color', type: 'string', default: '', placeholder: '#14532D',
+			displayOptions: { show: { '@version': [2], phoneNumber: ['status@broadcast'] } },
+		},
+		statusColor: {
+			displayName: 'Status Text Color', type: 'string', default: '', placeholder: '#FFFFFF',
+			displayOptions: { show: { '@version': [2], phoneNumber: ['status@broadcast'] } },
+		},
+		statusFont: {
+			displayName: 'Status Font', type: 'options', default: '',
+			displayOptions: { show: { '@version': [2], phoneNumber: ['status@broadcast'] } },
+			options: [
+				{ name: 'WhatsApp Default', value: '' },
+				{ name: 'Calistoga Regular', value: 'calistoga_regular' },
+				{ name: 'Courier Prime Bold', value: 'courierprime_bold' },
+				{ name: 'Exo 2 Extra Bold', value: 'exo2_extrabold' },
+				{ name: 'FB Script', value: 'fb_script' },
+				{ name: 'Morning Breeze Regular', value: 'morningbreeze_regular' },
+				{ name: 'System', value: 'system' },
+				{ name: 'System Bold', value: 'system_bold' },
+				{ name: 'System Text', value: 'system_text' },
+			],
+		},
+	}),
 	...operationProperties('send', ['sendText'], {
 		mentions: {
 			displayName: 'Mentions',
@@ -693,7 +731,7 @@ async function handleFileUpload(this: IExecuteFunctions, endpoint: string, fileP
 	const binaryData = this.helpers.assertBinaryData(itemIndex, binaryPropertyName);
 	const fileBuffer = await this.helpers.getBinaryDataBuffer(itemIndex, binaryPropertyName);
 
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const fullUrl = `${baseUrl.replace(/\/$/, '')}${endpoint}`;
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
@@ -746,7 +784,7 @@ async function handleFileUpload(this: IExecuteFunctions, endpoint: string, fileP
 		url: fullUrl,
 		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		formData,
-	});
+	}, undefined, this.getNode().typeVersion >= 2 ? itemIndex : undefined);
 	return JSON.parse(response);
 }
 
@@ -760,7 +798,7 @@ async function handleStickerUpload(
 	const binaryData = this.helpers.assertBinaryData(itemIndex, binaryPropertyName);
 	const fileBuffer = await this.helpers.getBinaryDataBuffer(itemIndex, binaryPropertyName);
 
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const fullUrl = `${baseUrl.replace(/\/$/, '')}/send/sticker`;
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
@@ -791,7 +829,7 @@ async function handleStickerUpload(
 		url: fullUrl,
 		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		formData,
-	});
+	}, undefined, this.getNode().typeVersion >= 2 ? itemIndex : undefined);
 	return JSON.parse(response);
 }
 
@@ -807,7 +845,7 @@ export const executeSendOperation: OperationExecutor = async function (
 		return executeBlastOperation.call(this, operation, itemIndex, String(credentials.hostUrl || 'http://localhost:3000'),
 			operation === 'createBlast' ? sendHeaders(this, itemIndex, headers) : headers);
 	}
-	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -845,7 +883,7 @@ export const executeSendOperation: OperationExecutor = async function (
 				pauseScheduledSend: '/pause',
 				resumeScheduledSend: '/resume',
 			}[operation];
-			return this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			return requestOperation.call(this, itemIndex, operation, {
 				method: action ? 'POST' : 'GET',
 				url: `${baseUrl.replace(/\/$/, '')}/send/schedules/${scheduleId}${action}`,
 				headers: deviceIdHeader,
@@ -897,6 +935,14 @@ export const executeSendOperation: OperationExecutor = async function (
 			if (mentions.length) {
 				requestOptions.body.mentions = mentions;
 			}
+			if (this.getNode().typeVersion >= 2 && requestOptions.body.phone === 'status@broadcast') {
+				const statusBackground = this.getNodeParameter('statusBackground', itemIndex, '');
+				if (statusBackground) requestOptions.body.background_color = statusBackground;
+				const statusColor = this.getNodeParameter('statusColor', itemIndex, '');
+				if (statusColor) requestOptions.body.text_color = statusColor;
+				const statusFont = this.getNodeParameter('statusFont', itemIndex, '');
+				if (statusFont) requestOptions.body.font = statusFont;
+			}
 			if (this.getNodeParameter('allowStatusReshare', itemIndex, false)) {
 				requestOptions.body.allow_reshare = true;
 			}
@@ -933,9 +979,18 @@ export const executeSendOperation: OperationExecutor = async function (
 			const linkCaption = this.getNodeParameter('caption', itemIndex, '') as string;
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/link`;
 			requestOptions.body.link = link;
-			if (linkCaption) {
-				requestOptions.body.caption = linkCaption;
+			if (this.getNode().typeVersion >= 2) {
+				const previewTitle = this.getNodeParameter('previewTitle', itemIndex, '');
+				if (previewTitle) requestOptions.body.preview_title = previewTitle;
+				const previewDescription = this.getNodeParameter('previewDescription', itemIndex, '');
+				if (previewDescription) requestOptions.body.preview_description = previewDescription;
+				const previewThumbnailUrl = this.getNodeParameter('previewThumbnailUrl', itemIndex, '');
+				if (previewThumbnailUrl) requestOptions.body.preview_thumbnail_url = previewThumbnailUrl;
 			}
+			if (!linkCaption && this.getNode().typeVersion >= 2) {
+				throw new NodeOperationError(this.getNode(), 'Caption is required when sending a link', { itemIndex });
+			}
+			if (linkCaption) requestOptions.body.caption = linkCaption;
 			break;
 
 		case 'sendChatPresence':
@@ -1037,10 +1092,9 @@ export const executeSendOperation: OperationExecutor = async function (
 			throw new NodeOperationError(this.getNode(), `Unknown send operation: ${operation}`);
 	}
 
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+	return requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		headers: sendHeaders(this, itemIndex, deviceIdHeader),
 		json: true,
 	});
-	return response;
 };

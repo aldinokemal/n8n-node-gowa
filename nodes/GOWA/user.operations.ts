@@ -6,58 +6,56 @@ import {
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
 import { getOperationCredentials, requestOperation } from './versioned-list';
-import { operationOptions, operationProperties } from './properties';
+import { operationOptions, operationProperties, versionedOperations } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
-export const userOperations: INodeProperties[] = [
-	{
-		displayName: 'Operation',
-		name: 'operation',
-		type: 'options',
-		noDataExpression: true,
-		displayOptions: {
-			show: {
-				resource: ['user'],
-			},
-		},
-		options: operationOptions({
-			changePushName: [
-				'Change Push Name',
-				'Change push name',
-				'Update the display name (push name) shown to others in WhatsApp',
-			],
-			checkContact: ['Check Contact', 'Check if contact is on whats app', 'Check if contact is on WhatsApp'],
-			getAvatar: ['Get Avatar', 'Get user avatar'],
-			getBusinessProfile: [
-				'Get Business Profile',
-				'Get business profile information',
-			],
-			getMyContacts: ['Get My Contacts', 'Get my contacts', 'Get list of user contacts'],
-			getMyDetailedContacts: [
-				'Get My Detailed Contacts',
-				'Get my detailed contacts',
-				'List contacts with separate full, first, push, and business names',
-			],
-			getMyGroups: ['Get My Groups', 'Get my groups', 'Get list of groups the user is in'],
-			getMyNewsletters: [
-				'Get My Newsletters',
-				'Get my newsletters',
-				'Get list of newsletters the user follows',
-			],
-			getPrivacySettings: ['Get Privacy Settings', 'Get privacy settings', null],
-			getUserInfo: ['Get User Info', 'Get user information'],
-			setAvatar: ['Set Avatar', 'Set user avatar'],
-			subscribePresence: [
-				'Subscribe to Presence',
-				'Subscribe to contact presence',
-				'Receive contact presence updates through GOWA webhooks. For continuous tracking, set WHATSAPP_PRESENCE_ON_CONNECT=available and WHATSAPP_PRESENCE_PULSE_ENABLED=false on the server. Keeping the device available suppresses phone push notifications.',
-			],
-		}),
-		default: 'getUserInfo',
-	},
-];
+export const userOperations = versionedOperations(
+	'user',
+	'getUserInfo',
+	operationOptions({
+		changeAbout: ['Change About', 'Update the profile About text'],
+		changePushName: [
+			'Change Push Name',
+			'Change push name',
+			'Update the display name (push name) shown to others in WhatsApp',
+		],
+		checkContact: ['Check Contact', 'Check if contact is on whats app', 'Check if contact is on WhatsApp'],
+		getAvatar: ['Get Avatar', 'Get user avatar'],
+		getBusinessProfile: [
+			'Get Business Profile',
+			'Get business profile information',
+		],
+		getMyContacts: ['Get My Contacts', 'Get my contacts', 'Get list of user contacts'],
+		getMyDetailedContacts: [
+			'Get My Detailed Contacts',
+			'Get my detailed contacts',
+			'List contacts with separate full, first, push, and business names',
+		],
+		getMyGroups: ['Get My Groups', 'Get my groups', 'Get list of groups the user is in'],
+		getMyNewsletters: [
+			'Get My Newsletters',
+			'Get my newsletters',
+			'Get list of newsletters the user follows',
+		],
+		getPrivacySettings: ['Get Privacy Settings', 'Get privacy settings', null],
+		getUserInfo: ['Get User Info', 'Get user information'],
+		setAvatar: ['Set Avatar', 'Set user avatar'],
+		subscribePresence: [
+			'Subscribe to Presence',
+			'Subscribe to contact presence',
+			'Receive contact presence updates through GOWA webhooks. For continuous tracking, set WHATSAPP_PRESENCE_ON_CONNECT=available and WHATSAPP_PRESENCE_PULSE_ENABLED=false on the server. Keeping the device available suppresses phone push notifications.',
+		],
+	}),
+);
 
 export const userProperties: INodeProperties[] = [
+	...operationProperties('user', ['changeAbout'], {
+		about: {
+			displayName: 'About', type: 'string', required: true, default: '',
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Profile text for the selected account, up to 139 characters',
+		},
+	}),
 	{
 		displayName: 'Include Participants',
 		name: 'includeParticipants',
@@ -123,7 +121,7 @@ export const executeUserOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -158,7 +156,7 @@ export const executeUserOperation: OperationExecutor = async function (
 					},
 				},
 			};
-			const avatarResponse = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			const avatarResponse = await requestOperation.call(this, itemIndex, operation, {
 				method: 'POST' as IHttpRequestMethods,
 				url: `${baseUrl.replace(/\/$/, '')}/user/avatar`,
 				headers: deviceIdHeader,
@@ -183,9 +181,15 @@ export const executeUserOperation: OperationExecutor = async function (
 			requestOptions.qs.phone = businessPhone;
 			break;
 
+		case 'changeAbout':
+			requestOptions.method = 'POST';
+			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/about`;
+			requestOptions.body = { about: this.getNodeParameter('about', itemIndex) };
+			break;
+
 		case 'changePushName':
 			const pushName = this.getNodeParameter('pushName', itemIndex) as string;
-			const pushNameResponse = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			const pushNameResponse = await requestOperation.call(this, itemIndex, operation, {
 				method: 'POST' as IHttpRequestMethods,
 				url: `${baseUrl.replace(/\/$/, '')}/user/pushname`,
 				headers: deviceIdHeader,

@@ -41,6 +41,13 @@ resources App and Device use the JSON body on v2 and the query on v1. Reuse
 `sendHeaders` for keyed sends, including scheduled sends and forwards.
 [The v10 feature tests](tests/v10-features.test.cjs) cover both versions.
 
+Use the raw Device ID in workflows. `getDeviceIdHeader` encodes it once on v2, including for Blast and device paths. Resolve credentials and authenticate each v2 request with the same item index.
+
+The v2 operation list in `properties.ts` guards profile About, poll votes,
+group membership settings and chat deletion at execution as well as in the
+selector. Preserve an explicit `false` for join approval and require an
+explicit array for votes. An empty array withdraws the vote.
+
 Keep native call rejection on both versions. Only version 2 exposes the
 GOWA v10.2 voice operations. Keep media tokens in headers and require
 explicit participant consent before starting a recording. Use mocked binary

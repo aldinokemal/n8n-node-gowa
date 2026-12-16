@@ -2,6 +2,7 @@ import { INodeProperties, NodeOperationError } from 'n8n-workflow';
 import { getDeviceIdHeader } from './app.operations';
 import { operationOptions, operationProperties } from './properties';
 import { OperationExecutor } from './types';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 
 const mediaOperations = ['controlCallMedia', 'downloadCallRecording'];
 
@@ -88,12 +89,12 @@ export const executeCallOperation: OperationExecutor = async function (operation
 	if (!v2 && operation !== 'rejectCall') {
 		throw new NodeOperationError(this.getNode(), 'Voice controls require node version 2', { itemIndex });
 	}
-	const credentials = await this.getCredentials('goWhatsappApi', v2 ? itemIndex : undefined);
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const base = String(credentials.hostUrl || 'http://localhost:3000').replace(/\/$/, '') + '/call';
 	const headers = getDeviceIdHeader(this, itemIndex, credentials);
 	const param = (name: string) => this.getNodeParameter(name, itemIndex) as string;
 	const post = (path: string, body: Record<string, string | boolean>) =>
-		this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+		requestOperation.call(this, itemIndex, operation, {
 			method: 'POST', url: base + path, headers, body, json: true,
 		});
 
@@ -111,7 +112,7 @@ export const executeCallOperation: OperationExecutor = async function (operation
 		case 'hangupCall':
 			return post('/hangup', { call_id: param('callId') });
 		case 'getCallStatus':
-			return this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			return requestOperation.call(this, itemIndex, operation, {
 				method: 'GET', url: base + '/status', headers, json: true,
 			});
 		case 'controlCallMedia': {
@@ -128,14 +129,14 @@ export const executeCallOperation: OperationExecutor = async function (operation
 			const binary = this.helpers.assertBinaryData(itemIndex, field);
 			const value = await this.helpers.getBinaryDataBuffer(itemIndex, field);
 			const audio = { value, options: { filename: binary.fileName || 'audio', contentType: binary.mimeType } };
-			const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			const response = await requestOperation.call(this, itemIndex, operation, {
 				method: 'POST', url: base + '/media', headers, formData: { call_id, action, audio },
 			});
 			return typeof response === 'string' ? JSON.parse(response) : response;
 		}
 		case 'downloadCallRecording': {
 			const call_id = param('callId');
-			const wav = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+			const wav = await requestOperation.call(this, itemIndex, operation, {
 				method: 'GET', url: base + '/recording', headers, qs: { call_id }, encoding: null,
 			});
 			const data = await this.helpers.prepareBinaryData(wav, 'call.wav', 'audio/wav');
