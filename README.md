@@ -19,6 +19,13 @@ Existing version 1 workflows keep their resource and operation IDs. **Label Chat
 [Credentials](#credentials)  
 [Usage](#usage)
 
+## GOWA v10.6.0
+
+With package 4.4.0 and node version 2, use **Get Call Status** to check
+`results.video` before answering. Route a video offer to the dashboard or
+use **Reject Call**. **Start Call** and **Answer Call** remain voice-only.
+The node keeps browser tokens out of workflow results.
+
 ## GOWA v10.5.0
 
 Use package 4.3.0 or later and workflow node version 2 for these operations. The server version and npm package version are independent. Check `GET /app/info` before deploying a workflow on another server.
