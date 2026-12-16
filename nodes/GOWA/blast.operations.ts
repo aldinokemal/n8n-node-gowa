@@ -110,8 +110,7 @@ export async function executeBlastOperation(
 	const fail = (message: string) => new NodeOperationError(this.getNode(), message, { itemIndex });
 	const param = (name: string) => this.getNodeParameter(name, itemIndex, '') as string;
 	const device = headers['X-Device-Id'];
-	if (!device?.trim()) throw fail('Set a Device ID on the node or credential for Blast');
-	headers['X-Device-Id'] = encodeURIComponent(device);
+	if (!device) throw fail('Set a Device ID on the node or credential for Blast');
 	const base = host.replace(/\/$/, '');
 	const url = base + '/send/blasts';
 	const request = async (options: IRequestOptions) => {
@@ -186,7 +185,7 @@ export async function executeBlastOperation(
 			formData.timezone = param('blastTimezone');
 		}
 		if (!create) {
-			const slot = await request({ method: 'GET', url: base + '/devices/' + encodeURIComponent(device), json: true });
+			const slot = await request({ method: 'GET', url: base + '/devices/' + device, json: true });
 			sender = slot?.results?.sender_ref;
 			if (typeof sender !== 'string' || !sender.trim()) throw fail('Pair the selected device before previewing a Blast');
 		}

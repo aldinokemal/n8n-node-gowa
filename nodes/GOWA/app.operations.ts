@@ -104,16 +104,12 @@ export function getDeviceIdHeader(
 	itemIndex: number,
 	credentials: { [key: string]: any },
 ): { [key: string]: string } {
-	const nodeDeviceId = context.getNodeParameter('deviceIdOverride', itemIndex, '') as string;
-	if (nodeDeviceId) {
-		return { 'X-Device-Id': nodeDeviceId };
-	}
-
-	const deviceId = credentials.deviceId as string;
-	if (deviceId) {
-		return { 'X-Device-Id': deviceId };
-	}
-	return {};
+	const id = String(context.getNodeParameter('deviceIdOverride', itemIndex, '') || credentials.deviceId || '');
+	if (!id) return {};
+	if (context.getNode().typeVersion < 2) return { 'X-Device-Id': id };
+	if (!id.trim()) throw new NodeOperationError(context.getNode(), 'Set a non-blank Device ID', { itemIndex });
+	// v10 decodes the header once. A raw plus selects a space on ordinary REST routes.
+	return { 'X-Device-Id': encodeURIComponent(id) };
 }
 
 const DEVICE_ROUTES: Record<string, { method: IHttpRequestMethods; path: string }> = {
@@ -130,7 +126,7 @@ export const executeAppOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -153,7 +149,7 @@ export const executeAppOperation: OperationExecutor = async function (
 				throw new NodeOperationError(this.getNode(), 'Set a Device ID on the node or the credential for this operation', { itemIndex });
 			}
 			requestOptions.method = lifecycle.method;
-			requestOptions.url = `${root}/devices/${encodeURIComponent(deviceId)}/${lifecycle.path}`;
+			requestOptions.url = `${root}/devices/${deviceId}/${lifecycle.path}`;
 			if (operation === 'loginWithCode') {
 				requestOptions.body.phone = this.getNodeParameter('phone', itemIndex) as string;
 			}
@@ -200,7 +196,7 @@ export const executeAppOperation: OperationExecutor = async function (
 
 	// For media operations, we need to handle binary data differently
 	if (operation === 'getMediaByPath') {
-		const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+		const response = await requestOperation.call(this, itemIndex, operation, {
 			...requestOptions,
 			headers: deviceIdHeader,
 			encoding: 'binary',

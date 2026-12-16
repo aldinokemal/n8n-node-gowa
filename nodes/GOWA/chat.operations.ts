@@ -6,22 +6,15 @@ import {
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
 import { getOperationCredentials, requestOperation } from './versioned-list';
-import { operationOptions, operationProperties } from './properties';
+import { operationOptions, operationProperties, versionedOperations } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
-export const chatOperations: INodeProperties[] = [1, 2].map((version) => ({
-	displayName: 'Operation',
-	name: 'operation',
-	type: 'options',
-	noDataExpression: true,
-	displayOptions: {
-		show: {
-			resource: ['chat'],
-			'@version': [version],
-		},
-	},
-	options: operationOptions({
+export const chatOperations = versionedOperations(
+	'chat',
+	'listChats',
+	operationOptions({
 		archiveChat: ['Archive Chat', 'Archive or unarchive a chat'],
+		deleteChat: ['Delete Chat', 'Delete a chat and its local history for the selected account'],
 		getChatMessages: [
 			'Get Chat Messages',
 			'Get messages from a specific chat',
@@ -42,9 +35,8 @@ export const chatOperations: INodeProperties[] = [1, 2].map((version) => ({
 			'Set Disappearing Timer',
 			'Set or disable disappearing messages for a chat',
 		],
-	}).filter(({ value }) => version === 1 || value !== 'labelChat'),
-	default: 'listChats',
-}));
+	}),
+);
 
 export const chatProperties: INodeProperties[] = [
 	// Properties for List Chats
@@ -113,6 +105,7 @@ export const chatProperties: INodeProperties[] = [
 		'setDisappearingTimer',
 		'labelChat',
 		'archiveChat',
+		'deleteChat',
 		'requestChatHistory',
 	], {
 		chatJid: {
@@ -338,7 +331,7 @@ export const executeChatOperation: OperationExecutor = async function (
 	operation: string,
 	itemIndex: number,
 ): Promise<any> {
-	const credentials = await getOperationCredentials.call(this, operation, itemIndex);
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -405,12 +398,16 @@ export const executeChatOperation: OperationExecutor = async function (
 				labeled: this.getNodeParameter('labeled', itemIndex),
 			};
 			break;
+		case 'deleteChat':
 		case 'archiveChat':
 		case 'requestChatHistory': {
 			const chatJid = encodeURIComponent(String(this.getNodeParameter('chatJid', itemIndex)));
 			const chatUrl = `${baseUrl.replace(/\/$/, '')}/chat/${chatJid}`;
 			requestOptions.method = 'POST';
-			if (operation === 'archiveChat') {
+			if (operation === 'deleteChat') {
+				requestOptions.url = `${chatUrl}/delete`;
+				delete requestOptions.body;
+			} else if (operation === 'archiveChat') {
 				requestOptions.url = `${chatUrl}/archive`;
 				requestOptions.body = { archived: this.getNodeParameter('archiveChatState', itemIndex) };
 			} else {

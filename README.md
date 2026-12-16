@@ -19,6 +19,24 @@ Existing version 1 workflows keep their resource and operation IDs. **Label Chat
 [Credentials](#credentials)  
 [Usage](#usage)
 
+## GOWA v10.5.0
+
+Use package 4.3.0 or later and workflow node version 2 for these operations. The server version and npm package version are independent. Check `GET /app/info` before deploying a workflow on another server.
+
+| Resource and operation | Input | Flag under `results` |
+| --- | --- | --- |
+| User → Change About | **About**, up to 139 characters | `profile_about` |
+| Message → Vote in Poll | **Phone Number or Group ID**, **Message ID** and **Selected Options** | `poll_vote` |
+| Chat → Delete Chat | **Chat JID** | `delete_chat` |
+| Group → Set Group Member Add Mode | **Group ID** and **Who Can Add Members** | `group_membership_settings` |
+| Group → Set Group Join Approval | **Group ID** and **Require Join Approval** | `group_membership_settings` |
+| Send → Send Text | Set the phone number to `status@broadcast` to reveal the color and font fields | `status_styling` |
+| Send → Send Link | Supply the link and caption. Any custom preview field replaces automatic metadata | `custom_link_preview` |
+
+**Device → Get Device Status** also returns `$json.results.is_business` on supporting servers. Treat a missing field as unknown. A false value can mean the account is logged out or the pairing supplied no Business metadata.
+
+**Delete Chat** removes the selected account's conversation and local history. Verify the device and chat on every input item before executing the workflow. Existing v2 workflows should pass the raw device ID, including spaces and plus signs.
+
 ## List workflows on GOWA v9 and v10
 
 The node version is saved in the workflow as `typeVersion`. Existing version 1 nodes keep their v9 request parameters, defaults, and output. Newly added version 2 nodes support paginated GOWA v10 lists. Package releases and workflow node versions are independent.
@@ -84,17 +102,17 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 - **Login Device with Code** - Initiate pairing code login for a specific device
 - **Logout Device** - Logout a specific device from WhatsApp
 - **Reconnect Device** - Reconnect a specific device to WhatsApp
-- **Get Device Status** - Get connection status of a specific device
+- **Get Device Status** - Check a device's connection. On supporting servers, `results.is_business` is true for a logged-in account with a Business platform or business name. False can also mean the metadata is unavailable.
 - **Get Device Proxy / Set Device Proxy / Check Device Proxy** - (Node version 2, GOWA v10) Read, set, or test a device's own proxy. **Add Device** also accepts an optional **Proxy URL** on version 2. An empty **Proxy URL** in **Set Device Proxy** returns the device to the server's `WHATSAPP_PROXY`; in **Check Device Proxy** it tests the device's current proxy. GOWA masks proxy credentials in its responses.
 
 ### Send Messages
 
-- **Send Text** - Send text with optional replies, mentions, disappearing duration, and one-time scheduling
+- **Send Text** - Send text with optional replies, mentions, disappearing duration, and one-time scheduling. Version 2 also accepts background color, text color and font for `status@broadcast`. Use `#RRGGBB` for colors.
 - **List/Get/Pause/Resume/Cancel Scheduled Sends** - Manage scheduled messages for the selected device
 - **Preview Blast / Create Blast** - Validate a CSV and queue a personalized text, image, video or document for consenting recipients on version 2
 - **List Blasts / Get Blast / List Blast Recipients** - Track progress and individual outcomes on version 2
 - **Pause Blast / Resume Blast / Cancel Blast** - Control pending recipients on version 2
-- **Send Link** - Send links with optional caption
+- **Send Link** - Send a URL and caption. On version 2, setting a preview title, description or thumbnail URL replaces automatic page metadata.
 - **Send Media** - Send media files (image, audio, video, or any file) with optional caption
 - **Send Interactive Message** - Send experimental buttons, lists, or carousel cards using GOWA’s interactive message schema
 - **Send Sticker** - Send sticker with automatic conversion to WebP format
@@ -111,6 +129,7 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 - **Delete Message** - Delete a message
 - **Download Media** - Download media content from a message
 - **Revoke Message** - Revoke a message for everyone
+- **Vote in Poll** - Supply the chat, poll message ID and a JSON array of exact option names on version 2. Send `[]` to withdraw a vote. The account must have the poll and its encryption secret.
 - **React to Message** - Add emoji reactions to messages
 - **Update Message** - Edit text, including an optional link preview, or update an image or document caption
 - **Read Message** - Mark message as read
@@ -135,6 +154,8 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 - **Set Group Photo** - Set or remove group photo
 - **Set Group Topic** - Set or remove group topic/description
 - **Set Group Locked Status** - Lock/unlock group so only admins can modify group info
+- **Set Group Join Approval** - Require admin approval for new members on version 2.
+- **Set Group Member Add Mode** - Choose admins only or all members on version 2.
 - **Set Group Announce Mode** - Enable/disable announce mode so only admins can send messages
 - **Get Group Info** - Get information about a group. GOWA v10 returns snake_case fields (`jid`, `name`, `participant_count`, `admin_count`, `is_locked`, ...) without the member list; use **Get Group Participants** for members
 - **Get Group Participants** - Get list of participants in a group
@@ -157,6 +178,7 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 ### Chat Management
 
 - **List Chats** - List chat conversations with an optional archive filter
+- **Delete Chat** - Remove the conversation from the selected account and its local history on version 2. Other participants keep their copies. This does not delete media files.
 - **Archive Chat** - Archive or unarchive a chat
 - **Request Chat History** - Ask the paired phone to sync older messages asynchronously. After they arrive, retrieve them with **Get Chat Messages**.
 - **Get Chat Messages** - Retrieve messages from a specific chat
@@ -166,6 +188,7 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 
 ### User Operations
 
+- **Change About** - Update the selected account's profile text on version 2.
 - **Change Push Name** - Update the display name shown to others in WhatsApp
 - **Get User Info** - Get user profile information
 - **Get Avatar** - Get user avatar image
@@ -193,7 +216,7 @@ This node requires GOWA API credentials:
 1. **Host URL** - URL of your GOWA API server (default: <http://localhost:3000>)
 2. **Username** - Basic auth username
 3. **Password** - Basic auth password
-4. **Device ID** - (Optional) Default device identifier for multi-device support. Used when the node-level Device ID parameter is empty.
+4. **Device ID** - (Optional) Default device identifier for multi-device support. Used when the node-level Device ID parameter is empty. Enter the original ID, including any spaces or plus signs. Version 2 encodes it once and resolves the credential for each item.
 
 The credentials use HTTP Basic Authentication to connect to your GOWA API instance.
 
@@ -216,6 +239,15 @@ rebuilds the package and applies the publish-time lint rules.
 3. Enter the phone number (with country code, without +)
 4. Enter your message text
 5. Execute the node
+
+### Example: Vote in a poll
+
+1. Choose **Message → Vote in Poll** and set **Device ID** to the slot that received or created the poll.
+2. From the poll creation webhook, copy `payload.chat_id` into **Phone Number or Group ID** and `payload.poll.poll_id` into **Message ID**.
+3. Enter `["Sushi"]` in **Selected Options**. Names must match exactly and the selection must fit the poll's limit. Use `[]` to withdraw a vote.
+4. Keep the original poll ID for future changes. The returned `$json.results.message_id` identifies the vote.
+
+If a group switched from phone numbers to LIDs, keep its original group JID. GOWA checks the current group addressing mode. It still needs the original poll and its encryption secret.
 
 ### Example: Schedule a Text Message
 

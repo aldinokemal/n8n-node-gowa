@@ -164,3 +164,69 @@ test('voice controls are opt-in and scoped to the version 2 device and call', as
 	assert.equal(download.headers['X-Call-Token'], 'fixture');
 	assert.deepEqual(download.qs, { call_id: 'c1' });
 });
+
+test('version 2 account, group, poll and chat actions keep the selected device', async () => {
+	const groupId = '123@g.us';
+	for (const [input, path, body] of [
+		[{ resource: 'user', operation: 'changeAbout', about: 'Available' }, '/user/about', { about: 'Available' }],
+		[{ resource: 'group', operation: 'setGroupMemberAddMode', groupId, memberAddMode: 'all_member_add' },
+			'/group/member-add-mode', { group_id: groupId, member_add_mode: 'all_member_add' }],
+		[{ resource: 'group', operation: 'setGroupJoinApproval', groupId, joinApproval: false },
+			'/group/join-approval', { group_id: groupId, join_approval: false }],
+		[{ resource: 'message', operation: 'voteInPoll', phoneOrGroupId: groupId, messageId: 'A/B', voteOptions: '["Tea, hot"]' },
+			'/message/A%2FB/poll-vote', { phone: groupId, options: ['Tea, hot'] }],
+		[{ resource: 'chat', operation: 'deleteChat', chatJid: groupId }, '/chat/123%40g.us/delete', undefined],
+	]) {
+		const sent = await request(2, { ...input, deviceIdOverride: 'desk' });
+		assert.equal(sent.method, 'POST');
+		assert.equal(sent.headers['X-Device-Id'], 'desk');
+		assert.equal(sent.url, host + path);
+		assert.deepEqual(sent.body, body);
+		await assert.rejects(request(1, input), /version 2/);
+	}
+	const poll = { resource: 'message', operation: 'voteInPoll', phoneOrGroupId: groupId, messageId: 'a' };
+	assert.deepEqual((await request(2, { ...poll, voteOptions: '[]' })).body.options, []);
+	await assert.rejects(request(2, { ...poll, voteOptions: '[false]' }), /Selected Options/);
+});
+
+test('version 2 keeps preview metadata and styling out of ordinary messages', async () => {
+	const status = { ...sends[0], phoneNumber: 'status@broadcast', statusColor: '#123456', statusBackground: '#aaaaaa', statusFont: 'system' };
+	assert.deepEqual((await request(2, status)).body, {
+		phone: status.phoneNumber, message: 'hi', text_color: '#123456', background_color: '#aaaaaa', font: 'system',
+	});
+	assert.equal((await request(1, status)).body.font, undefined);
+	assert.equal((await request(2, { ...status, phoneNumber: phone })).body.font, undefined);
+	const link = { resource: 'send', operation: 'sendLink', phoneNumber: phone, link: host, caption: 'Hi',
+		previewTitle: 'Offer', previewDescription: 'Today', previewThumbnailUrl: host + '/image.png' };
+	assert.deepEqual((await request(2, link)).body, {
+		phone, link: host, caption: 'Hi', preview_title: 'Offer', preview_description: 'Today', preview_thumbnail_url: link.previewThumbnailUrl,
+	});
+	assert.equal((await request(1, link)).body.preview_title, undefined);
+	await assert.rejects(request(2, { ...link, caption: '' }), /Caption is required/);
+});
+
+test('v2 action routes encode device IDs once and use each input item for auth', async () => {
+	const inputs = [
+		{ resource: 'chat', operation: 'deleteChat', chatJid: '123@g.us', deviceIdOverride: 'desk+1' },
+		{ resource: 'group', operation: 'setGroupJoinApproval', groupId: '123@g.us', joinApproval: false },
+		{ resource: 'user', operation: 'changeAbout', about: 'Open' },
+		{ resource: 'message', operation: 'voteInPoll', phoneOrGroupId: phone, messageId: 'p1', voteOptions: '["One"]' },
+		{ resource: 'send', operation: 'sendText', phoneNumber: 'status@broadcast', message: 'Hi' },
+		{ resource: 'send', operation: 'sendLink', phoneNumber: phone, link: host, caption: 'Hi' },
+	].map((item) => resolve(2, item));
+	const seen = [];
+	await node.execute.call({
+		getNode: () => ({ name: 'GOWA', typeVersion: 2 }),
+		getInputData: () => inputs.map(() => ({ json: {} })),
+		getCredentials: async (_name, i = 0) => ({ hostUrl: host + '/' + i, deviceId: 'desk +%' + i }),
+		getNodeParameter: (key, i, fallback) => inputs[i][key] ?? fallback,
+		continueOnFail: () => false,
+		helpers: { requestWithAuthentication: async (_name, req, _options, i = 0) => {
+			seen.push([i, req.url.split('/')[4], req.headers['X-Device-Id']]);
+			return { code: 'SUCCESS' };
+		} },
+	});
+	assert.deepEqual(seen, inputs.map((_, i) => [i, String(i), i ? 'desk%20%2B%25' + i : 'desk%2B1']));
+	const status = await request(2, { resource: 'app', operation: 'getStatus', deviceIdOverride: 'desk+1' });
+	assert.equal(status.url, host + '/devices/desk%2B1/status');
+});

@@ -5,50 +5,50 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
-import { operationOptions, operationProperties } from './properties';
+import { operationOptions, operationProperties, versionedOperations } from './properties';
+import { getOperationCredentials, requestOperation } from './versioned-list';
 import { getDeviceIdHeader } from './app.operations';
 import { idempotencyKey, sendHeaders } from './send.operations';
 
-export const messageOperations: INodeProperties[] = [
-	{
-		displayName: 'Operation',
-		name: 'operation',
-		type: 'options',
-		noDataExpression: true,
-		displayOptions: {
-			show: {
-				resource: ['message'],
-			},
-		},
-		options: operationOptions({
-			deleteMessage: ['Delete Message', 'Delete a message'],
-			downloadMedia: [
-				'Download Media',
-				'Download media from message',
-				'Download media content from a message',
-			],
-			forwardMessage: [
-				'Forward Message',
-				'Forward a stored message',
-				'Forward a message from local chat storage to another chat',
-			],
-			markAsPlayed: [
-				'Mark as Played',
-				'Mark an audio message as played',
-				'Send a played receipt for an incoming audio message or voice note',
-			],
-			reactMessage: ['React to Message', 'React to a message'],
-			readMessage: ['Read Message', 'Mark message as read'],
-			revokeMessage: ['Revoke Message', 'Revoke a message'],
-			starMessage: ['Star Message', 'Star a message'],
-			unstarMessage: ['Unstar Message', 'Unstar a message'],
-			updateMessage: ['Update Message', 'Update a message'],
-		}),
-		default: 'revokeMessage',
-	},
-];
+export const messageOperations = versionedOperations(
+	'message',
+	'revokeMessage',
+	operationOptions({
+		deleteMessage: ['Delete Message', 'Delete a message'],
+		downloadMedia: [
+			'Download Media',
+			'Download media from message',
+			'Download media content from a message',
+		],
+		forwardMessage: [
+			'Forward Message',
+			'Forward a stored message',
+			'Forward a message from local chat storage to another chat',
+		],
+		markAsPlayed: [
+			'Mark as Played',
+			'Mark an audio message as played',
+			'Send a played receipt for an incoming audio message or voice note',
+		],
+		reactMessage: ['React to Message', 'React to a message'],
+		readMessage: ['Read Message', 'Mark message as read'],
+		revokeMessage: ['Revoke Message', 'Revoke a message'],
+		starMessage: ['Star Message', 'Star a message'],
+		unstarMessage: ['Unstar Message', 'Unstar a message'],
+		updateMessage: ['Update Message', 'Update a message'],
+		voteInPoll: ['Vote in Poll', 'Vote in a poll or withdraw a vote'],
+	}),
+);
 
 export const messageProperties: INodeProperties[] = [
+	...operationProperties('message', ['voteInPoll'], {
+		voteOptions: {
+			displayName: 'Selected Options', type: 'json', required: true, default: '',
+			displayOptions: { show: { '@version': [2] } },
+			placeholder: '["Sushi"]',
+			description: 'JSON array of exact option names. Use [] to withdraw a vote.',
+		},
+	}),
 	{
 		displayName: 'Phone Number or Group ID',
 		name: 'phoneOrGroupId',
@@ -149,7 +149,7 @@ export const executeMessageOperation: OperationExecutor = async function (
 	const messageId = this.getNodeParameter('messageId', itemIndex) as string;
 	const phoneOrGroupId = this.getNodeParameter('phoneOrGroupId', itemIndex) as string;
 
-	const credentials = await this.getCredentials('goWhatsappApi');
+	const credentials = await getOperationCredentials.call(this, itemIndex);
 	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
@@ -171,6 +171,23 @@ export const executeMessageOperation: OperationExecutor = async function (
 			requestOptions.qs = { phone: phoneOrGroupId };
 			delete requestOptions.body;
 			break;
+		case 'voteInPoll': {
+			const input = this.getNodeParameter('voteOptions', itemIndex);
+			let options: unknown = input;
+			if (typeof input === 'string') {
+				try {
+					options = JSON.parse(input);
+				} catch {
+					throw new NodeOperationError(this.getNode(), 'Selected Options must be valid JSON', { itemIndex });
+				}
+			}
+			if (!Array.isArray(options) || !options.every((option) => typeof option === 'string' && option.trim())) {
+				throw new NodeOperationError(this.getNode(), 'Selected Options must be an array of option names', { itemIndex });
+			}
+			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${encodeURIComponent(messageId)}/poll-vote`;
+			requestOptions.body.options = options;
+			break;
+		}
 		case 'reactMessage':
 			const emoji = this.getNodeParameter('emoji', itemIndex) as string;
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/reaction`;
@@ -214,10 +231,9 @@ export const executeMessageOperation: OperationExecutor = async function (
 			throw new NodeOperationError(this.getNode(), `Unknown message operation: ${operation}`);
 	}
 
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+	return requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		headers: operation === 'forwardMessage' ? sendHeaders(this, itemIndex, deviceIdHeader) : deviceIdHeader,
 		json: true,
 	});
-	return response;
 };
