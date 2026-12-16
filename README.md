@@ -31,7 +31,7 @@ Use package 4.3.0 or later and workflow node version 2 for these operations. The
 | Group → Set Group Member Add Mode | **Group ID** and **Who Can Add Members** | `group_membership_settings` |
 | Group → Set Group Join Approval | **Group ID** and **Require Join Approval** | `group_membership_settings` |
 | Send → Send Text | Set the phone number to `status@broadcast` to reveal the color and font fields | `status_styling` |
-| Send → Send Link | Supply the link and caption. Any custom preview field replaces automatic metadata | `custom_link_preview` |
+| Send → Send Link | Supply the link and caption. Any nonempty preview field replaces automatic metadata | `custom_link_preview` |
 
 **Device → Get Device Status** also returns `$json.results.is_business` on supporting servers. Treat a missing field as unknown. A false value can mean the account is logged out or the pairing supplied no Business metadata.
 
