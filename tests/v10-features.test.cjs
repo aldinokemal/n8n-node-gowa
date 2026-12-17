@@ -165,6 +165,43 @@ test('voice controls are opt-in and scoped to the version 2 device and call', as
 	assert.deepEqual(download.qs, { call_id: 'c1' });
 });
 
+test('video calls keep their status fields but browser attach tokens stay out of workflow history', async () => {
+	const inputs = [
+		{ operation: 'getCallStatus' },
+		{ operation: 'startCall', callTarget: phone },
+		{ operation: 'answerCall', callId: 'c1' },
+		{ operation: 'answerCall', mediaControl: true, callId: 'c2' },
+	];
+	const seen = [];
+	const [results] = await node.execute.call({
+		getNode: () => ({ name: 'GOWA', typeVersion: 2 }),
+		getInputData: () => inputs.map(() => ({ json: { results: { video: true } } })),
+		getCredentials: async () => ({ hostUrl: host, deviceId: 'desk' }),
+		getNodeParameter: (key, i, fallback) => key === 'resource' ? 'call' : inputs[i][key] ?? fallback,
+		continueOnFail: () => true,
+		helpers: {
+			requestWithAuthentication: async (_name, options) => {
+				seen.push([options.url, options.body]);
+					if (options.body?.call_id === 'c1') throw new Error('409 video must match the incoming offer');
+				const status = options.method === 'GET'
+					? { call_id: 'c1', video: true, received_video_frames: 17 }
+					: { call_id: 'c2', media_token: 'opt-in' };
+				return { results: { ...status, video_token: 'browser', audio_token: 'browser' } };
+			},
+		},
+	});
+	assert.deepEqual(seen, [
+		[host + '/call/status', undefined],
+		[host + '/call/start', { target: phone }],
+		[host + '/call/answer', { call_id: 'c1' }],
+		[host + '/call/answer', { call_id: 'c2', media_control: true }],
+	]);
+	assert.deepEqual(results[0].json.results, { call_id: 'c1', video: true, received_video_frames: 17 });
+	assert.equal(results[1].json.results.video_token, undefined);
+	assert.match(results[2].json.error, /409/);
+	assert.deepEqual(results[3].json.results, { call_id: 'c2', media_token: 'opt-in' });
+});
+
 test('version 2 account, group, poll and chat actions keep the selected device', async () => {
 	const groupId = '123@g.us';
 	for (const [input, path, body] of [
@@ -189,6 +226,31 @@ test('version 2 account, group, poll and chat actions keep the selected device',
 	await assert.rejects(request(2, { ...poll, voteOptions: '[false]' }), /Selected Options/);
 });
 
+test('avatar removal and channel management are available only on version 2', async () => {
+	const newsletterId = '120363024512399999@newsletter';
+	const create = { resource: 'newsletter', operation: 'createNewsletter', newsletterName: 'Updates' };
+	for (const [input, method, path, body] of [
+		[{ resource: 'user', operation: 'removeAvatar', userPhone: phone }, 'DELETE', '/user/avatar', undefined],
+		[{ ...create, newsletterDescription: 'Daily' }, 'POST', '/newsletter/create', { name: 'Updates', description: 'Daily' }],
+		[{ resource: 'newsletter', operation: 'muteNewsletter', newsletterId }, 'POST', '/newsletter/mute', { newsletter_id: newsletterId }],
+		[{ resource: 'newsletter', operation: 'unmuteNewsletter', newsletterId }, 'POST', '/newsletter/unmute', { newsletter_id: newsletterId }],
+	]) {
+		const visible = (typeVersion) => node.description.properties.find((prop) =>
+			prop.name === 'operation' && NodeHelpers.displayParameter(input, prop, { typeVersion }, node.description))
+			.options.some(({ value }) => value === input.operation);
+		assert.equal(visible(1), false);
+		assert.equal(visible(2), true);
+		await assert.rejects(request(1, input), /version 2/);
+
+		const sent = await request(2, { ...input, deviceIdOverride: 'desk +1' });
+		assert.deepEqual([sent.method, sent.url, sent.body], [method, host + path, body]);
+		assert.deepEqual(sent.qs ?? {}, {});
+		assert.equal(sent.headers['X-Device-Id'], 'desk%20%2B1');
+	}
+	assert.equal(resolve(1, create).newsletterName, undefined);
+	assert.deepEqual((await request(2, create)).body, { name: 'Updates' });
+});
+
 test('version 2 keeps preview metadata and styling out of ordinary messages', async () => {
 	const status = { ...sends[0], phoneNumber: 'status@broadcast', statusColor: '#123456', statusBackground: '#aaaaaa', statusFont: 'system' };
 	assert.deepEqual((await request(2, status)).body, {
@@ -210,6 +272,10 @@ test('v2 action routes encode device IDs once and use each input item for auth',
 		{ resource: 'chat', operation: 'deleteChat', chatJid: '123@g.us', deviceIdOverride: 'desk+1' },
 		{ resource: 'group', operation: 'setGroupJoinApproval', groupId: '123@g.us', joinApproval: false },
 		{ resource: 'user', operation: 'changeAbout', about: 'Open' },
+		{ resource: 'user', operation: 'removeAvatar' },
+		{ resource: 'newsletter', operation: 'createNewsletter', newsletterName: 'News' },
+		{ resource: 'newsletter', operation: 'muteNewsletter', newsletterId: '123@newsletter' },
+		{ resource: 'newsletter', operation: 'unmuteNewsletter', newsletterId: '123@newsletter' },
 		{ resource: 'message', operation: 'voteInPoll', phoneOrGroupId: phone, messageId: 'p1', voteOptions: '["One"]' },
 		{ resource: 'send', operation: 'sendText', phoneNumber: 'status@broadcast', message: 'Hi' },
 		{ resource: 'send', operation: 'sendLink', phoneNumber: phone, link: host, caption: 'Hi' },

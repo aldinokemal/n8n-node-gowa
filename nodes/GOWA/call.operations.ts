@@ -1,4 +1,4 @@
-import { INodeProperties, NodeOperationError } from 'n8n-workflow';
+import { INodeProperties, IRequestOptions, NodeOperationError } from 'n8n-workflow';
 import { getDeviceIdHeader } from './app.operations';
 import { operationOptions, operationProperties } from './properties';
 import { OperationExecutor } from './types';
@@ -13,13 +13,13 @@ const operations: INodeProperties[] = [1, 2].map((version) => ({
 	noDataExpression: true,
 	displayOptions: { show: { resource: ['call'], '@version': [version] } },
 	options: operationOptions({
-		answerCall: ['Answer Call', 'Answer a ringing voice call'],
+		answerCall: ['Answer Call', 'Answer a ringing voice call', 'Answer a voice call. Use the browser dashboard for video offers.'],
 		controlCallMedia: ['Control Call Media', 'Play audio or control a recording'],
 		downloadCallRecording: ['Download Call Recording', 'Download a completed stereo WAV'],
-		getCallStatus: ['Get Call Status', 'Get the current or last ended call'],
+		getCallStatus: ['Get Call Status', 'Get the current or last ended voice or video call'],
 		hangupCall: ['Hang Up', 'End a call or cancel an outgoing call'],
 		rejectCall: ['Reject Call', 'Reject an incoming call', 'Reject a call that is still ringing'],
-		startCall: ['Start Call', 'Start a voice call'],
+		startCall: ['Start Call', 'Start a voice call', 'Start a voice call. Use the browser dashboard for video calls.'],
 	}).filter(({ value }) => version === 2 || value === 'rejectCall'),
 	default: 'rejectCall',
 }));
@@ -93,10 +93,19 @@ export const executeCallOperation: OperationExecutor = async function (operation
 	const base = String(credentials.hostUrl || 'http://localhost:3000').replace(/\/$/, '') + '/call';
 	const headers = getDeviceIdHeader(this, itemIndex, credentials);
 	const param = (name: string) => this.getNodeParameter(name, itemIndex) as string;
+	const requestCall = async (options: IRequestOptions) => {
+		const response = await requestOperation.call(this, itemIndex, operation, options);
+		if (!v2) return response;
+		const data = typeof response === 'string' ? JSON.parse(response) : response;
+		// Browser sessions cannot attach from an n8n workflow. Keep their tokens out of execution history.
+		if (data?.results) {
+			delete data.results.audio_token;
+			delete data.results.video_token;
+		}
+		return data;
+	};
 	const post = (path: string, body: Record<string, string | boolean>) =>
-		requestOperation.call(this, itemIndex, operation, {
-			method: 'POST', url: base + path, headers, body, json: true,
-		});
+		requestCall({ method: 'POST', url: base + path, headers, body, json: true });
 
 	if (mediaOperations.includes(operation)) headers['X-Call-Token'] = param('mediaToken');
 	switch (operation) {
@@ -112,9 +121,7 @@ export const executeCallOperation: OperationExecutor = async function (operation
 		case 'hangupCall':
 			return post('/hangup', { call_id: param('callId') });
 		case 'getCallStatus':
-			return requestOperation.call(this, itemIndex, operation, {
-				method: 'GET', url: base + '/status', headers, json: true,
-			});
+			return requestCall({ method: 'GET', url: base + '/status', headers, json: true });
 		case 'controlCallMedia': {
 			const action = param('mediaAction');
 			const call_id = param('callId');
@@ -129,10 +136,9 @@ export const executeCallOperation: OperationExecutor = async function (operation
 			const binary = this.helpers.assertBinaryData(itemIndex, field);
 			const value = await this.helpers.getBinaryDataBuffer(itemIndex, field);
 			const audio = { value, options: { filename: binary.fileName || 'audio', contentType: binary.mimeType } };
-			const response = await requestOperation.call(this, itemIndex, operation, {
+			return requestCall({
 				method: 'POST', url: base + '/media', headers, formData: { call_id, action, audio },
 			});
-			return typeof response === 'string' ? JSON.parse(response) : response;
 		}
 		case 'downloadCallRecording': {
 			const call_id = param('callId');

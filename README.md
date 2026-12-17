@@ -19,6 +19,24 @@ Existing version 1 workflows keep their resource and operation IDs. **Label Chat
 [Credentials](#credentials)  
 [Usage](#usage)
 
+## GOWA v10.6.0
+
+With package 4.4.0 and node version 2, use **Get Call Status** to check
+`results.video` before answering. Route a video offer to the dashboard or
+use **Reject Call**. **Start Call** and **Answer Call** remain voice-only.
+The node keeps browser tokens out of workflow results.
+
+The same version adds four operations for GOWA v10.6.0. To create a channel,
+choose **Newsletter → Create Newsletter**, enter a **Newsletter Name** such
+as `Store Updates` and optionally add a **Newsletter Description**. WhatsApp
+may require the account owner to accept its channel terms in the app first.
+Use `{{ $json.results.id }}` as the **Newsletter ID** in a subsequent
+**Mute Newsletter** or **Unmute Newsletter** step on the same device.
+
+**User → Remove Avatar** deletes the selected account's profile photo.
+Check the **Device ID** for each input item before running this operation.
+It takes no phone number or file.
+
 ## GOWA v10.5.0
 
 Use package 4.3.0 or later and workflow node version 2 for these operations. The server version and npm package version are independent. Check `GET /app/info` before deploying a workflow on another server.
@@ -173,7 +191,8 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 - **Start Call**, **Answer Call**, **Get Call Status** and **Hang Up** use the selected device. Check status before retrying a start to avoid placing a second call.
 - Turn on **Enable Media Control** when starting or answering to get `results.media_token`. Pass that value and `results.call_id` to **Control Call Media** on the same device. Treat workflow execution history as sensitive.
 - Play a WAV or MP3 from a binary field. Start recording only after everyone agrees. **Download Call Recording** returns the completed WAV in binary field `data`. Download or delete it within ten minutes.
-- For a live microphone and speaker use the [browser dashboard](https://docs.gowaoss.dev/examples/voice-calls).
+- On servers with experimental video support, check `results.video` from **Get Call Status** before answering. Route video offers to the [browser dashboard](https://docs.gowaoss.dev/examples/voice-calls) or use **Reject Call**. **Hang Up** also works on active video calls. The optional `results.received_video_frames` counts incoming frames at the server.
+- **Start Call** and **Answer Call** handle voice only. Live video needs two WebSocket connections in a browser. The node never requests or returns browser audio or video tokens. Playback and recording cover audio only.
 
 ### Chat Management
 
@@ -193,6 +212,7 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 - **Get User Info** - Get user profile information
 - **Get Avatar** - Get user avatar image
 - **Set Avatar** - Set user avatar image
+- **Remove Avatar** - Delete the selected account's profile photo on version 2
 - **Get Business Profile** - Get business profile information
 - **Get Privacy Settings** - Get privacy settings
 - **Get My Groups** - List joined groups. Node v2 can include participants without display names. Page size applies to groups.
@@ -202,7 +222,9 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 
 ### Newsletter Management
 
+- **Create Newsletter** - Create a channel and return its metadata on version 2
 - **Follow Newsletter / Unfollow Newsletter** - Manage channel follows
+- **Mute Newsletter / Unmute Newsletter** - Turn notifications off or on for a followed or owned channel on version 2
 - **Get Newsletter Info** - Look up a channel by ID or invite
 - **Search Newsletter Directory** - Search public channels by name
 - **Get Newsletter Messages / Get Newsletter Message Updates** - Retrieve recent posts or fetch their reaction and forward counts

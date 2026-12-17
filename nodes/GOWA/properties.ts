@@ -2,7 +2,10 @@ import type { INodeProperties, INodePropertyOptions } from 'n8n-workflow';
 
 type OperationLabel = readonly [name: string, action: string, description?: string | null];
 
-export const v2Only = new Set(['changeAbout', 'voteInPoll', 'setGroupMemberAddMode', 'setGroupJoinApproval', 'deleteChat']);
+export const v2Only = new Set([
+	'changeAbout', 'voteInPoll', 'setGroupMemberAddMode', 'setGroupJoinApproval', 'deleteChat',
+	'removeAvatar', 'createNewsletter', 'muteNewsletter', 'unmuteNewsletter',
+]);
 
 // Keep the selector and execution guard in agreement for saved v1 workflows.
 export function versionedOperations(resource: string, defaultOperation: string, choices: INodePropertyOptions[]): INodeProperties[] {
