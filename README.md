@@ -26,6 +26,17 @@ With package 4.4.0 and node version 2, use **Get Call Status** to check
 use **Reject Call**. **Start Call** and **Answer Call** remain voice-only.
 The node keeps browser tokens out of workflow results.
 
+The same version adds four operations for GOWA v10.6.0. To create a channel,
+choose **Newsletter → Create Newsletter**, enter a **Newsletter Name** such
+as `Store Updates` and optionally add a **Newsletter Description**. WhatsApp
+may require the account owner to accept its channel terms in the app first.
+Use `{{ $json.results.id }}` as the **Newsletter ID** in a subsequent
+**Mute Newsletter** or **Unmute Newsletter** step on the same device.
+
+**User → Remove Avatar** deletes the selected account's profile photo.
+Check the **Device ID** for each input item before running this operation.
+It takes no phone number or file.
+
 ## GOWA v10.5.0
 
 Use package 4.3.0 or later and workflow node version 2 for these operations. The server version and npm package version are independent. Check `GET /app/info` before deploying a workflow on another server.
@@ -201,6 +212,7 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 - **Get User Info** - Get user profile information
 - **Get Avatar** - Get user avatar image
 - **Set Avatar** - Set user avatar image
+- **Remove Avatar** - Delete the selected account's profile photo on version 2
 - **Get Business Profile** - Get business profile information
 - **Get Privacy Settings** - Get privacy settings
 - **Get My Groups** - List joined groups. Node v2 can include participants without display names. Page size applies to groups.
@@ -210,7 +222,9 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 
 ### Newsletter Management
 
+- **Create Newsletter** - Create a channel and return its metadata on version 2
 - **Follow Newsletter / Unfollow Newsletter** - Manage channel follows
+- **Mute Newsletter / Unmute Newsletter** - Turn notifications off or on for a followed or owned channel on version 2
 - **Get Newsletter Info** - Look up a channel by ID or invite
 - **Search Newsletter Directory** - Search public channels by name
 - **Get Newsletter Messages / Get Newsletter Message Updates** - Retrieve recent posts or fetch their reaction and forward counts

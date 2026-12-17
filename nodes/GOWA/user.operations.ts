@@ -39,6 +39,7 @@ export const userOperations = versionedOperations(
 		],
 		getPrivacySettings: ['Get Privacy Settings', 'Get privacy settings', null],
 		getUserInfo: ['Get User Info', 'Get user information'],
+		removeAvatar: ['Remove Avatar', 'Remove the selected account’s profile photo'],
 		setAvatar: ['Set Avatar', 'Set user avatar'],
 		subscribePresence: [
 			'Subscribe to Presence',
@@ -142,6 +143,11 @@ export const executeUserOperation: OperationExecutor = async function (
 			const avatarPhone = this.getNodeParameter('userPhone', itemIndex, '') as string;
 			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/avatar`;
 			if (avatarPhone) requestOptions.qs.phone = avatarPhone;
+			break;
+
+		case 'removeAvatar':
+			requestOptions.method = 'DELETE';
+			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/avatar`;
 			break;
 
 		case 'setAvatar':

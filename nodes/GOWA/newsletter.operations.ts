@@ -5,73 +5,66 @@ import {
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
 import { getOperationCredentials, requestOperation } from './versioned-list';
-import { operationOptions, operationProperties } from './properties';
+import { operationOptions, operationProperties, versionedOperations } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
-export const newsletterOperations: INodeProperties[] = [
-	{
-		displayName: 'Operation',
-		name: 'operation',
-		type: 'options',
-		noDataExpression: true,
-		displayOptions: {
-			show: {
-				resource: ['newsletter'],
-			},
-		},
-		options: operationOptions({
-			downloadNewsletterMedia: [
-				'Download Newsletter Media',
-				'Download media from a newsletter message',
-				'Get metadata and a URL for media saved by GOWA',
-			],
-			followNewsletter: ['Follow Newsletter', 'Follow a newsletter', 'Follow a WhatsApp channel'],
-			getNewsletterInfo: [
-				'Get Newsletter Info',
-				'Get information about a newsletter',
-				'Get channel metadata by ID or invite',
-			],
-			getNewsletterMessageUpdates: [
-				'Get Newsletter Message Updates',
-				'Get newsletter message counters',
-				'Get reaction and forward counts after a message',
-			],
-			getNewsletterMessages: [
-				'Get Newsletter Messages',
-				'Get messages from a newsletter',
-				'Get recent channel messages from WhatsApp',
-			],
-			listNewsletterLiveUpdates: [
-				'List Live Subscriptions',
-				'List newsletter live subscriptions',
-				'List live channel subscriptions for this device',
-			],
-			searchNewsletterDirectory: [
-				'Search Newsletter Directory',
-				'Search the newsletter directory',
-				'Search public WhatsApp channels by name',
-			],
-			subscribeNewsletterLiveUpdates: [
-				'Subscribe to Live Updates',
-				'Subscribe to newsletter live updates',
-				'Receive channel message updates through GOWA webhooks',
-			],
-			unfollowNewsletter: ['Unfollow Newsletter', 'Unfollow a newsletter'],
-			unsubscribeNewsletterLiveUpdates: [
-				'Unsubscribe From Live Updates',
-				'Unsubscribe from newsletter live updates',
-				'Stop renewing a live channel subscription',
-			],
-		}),
-		default: 'unfollowNewsletter',
-	},
-];
+export const newsletterOperations = versionedOperations(
+	'newsletter',
+	'unfollowNewsletter',
+	operationOptions({
+		createNewsletter: ['Create Newsletter', 'Create a WhatsApp channel'],
+		downloadNewsletterMedia: [
+			'Download Newsletter Media',
+			'Download media from a newsletter message',
+			'Get metadata and a URL for media saved by GOWA',
+		],
+		followNewsletter: ['Follow Newsletter', 'Follow a newsletter', 'Follow a WhatsApp channel'],
+		getNewsletterInfo: [
+			'Get Newsletter Info',
+			'Get information about a newsletter',
+			'Get channel metadata by ID or invite',
+		],
+		getNewsletterMessageUpdates: [
+			'Get Newsletter Message Updates',
+			'Get newsletter message counters',
+			'Get reaction and forward counts after a message',
+		],
+		getNewsletterMessages: [
+			'Get Newsletter Messages',
+			'Get messages from a newsletter',
+			'Get recent channel messages from WhatsApp',
+		],
+		listNewsletterLiveUpdates: [
+			'List Live Subscriptions',
+			'List newsletter live subscriptions',
+			'List live channel subscriptions for this device',
+		],
+		muteNewsletter: ['Mute Newsletter', 'Mute notifications for a channel'],
+		searchNewsletterDirectory: [
+			'Search Newsletter Directory',
+			'Search the newsletter directory',
+			'Search public WhatsApp channels by name',
+		],
+		subscribeNewsletterLiveUpdates: [
+			'Subscribe to Live Updates',
+			'Subscribe to newsletter live updates',
+			'Receive channel message updates through GOWA webhooks',
+		],
+		unfollowNewsletter: ['Unfollow Newsletter', 'Unfollow a newsletter'],
+		unmuteNewsletter: ['Unmute Newsletter', 'Turn notifications back on for a channel'],
+		unsubscribeNewsletterLiveUpdates: [
+			'Unsubscribe From Live Updates',
+			'Unsubscribe from newsletter live updates',
+			'Stop renewing a live channel subscription',
+		],
+	}),
+);
 
 export const newsletterProperties: INodeProperties[] = [
 	...operationProperties('newsletter', [
 		'downloadNewsletterMedia', 'followNewsletter', 'getNewsletterMessageUpdates',
 		'getNewsletterMessages', 'subscribeNewsletterLiveUpdates', 'unfollowNewsletter',
-		'unsubscribeNewsletterLiveUpdates',
+		'unsubscribeNewsletterLiveUpdates', 'muteNewsletter', 'unmuteNewsletter',
 	], {
 		newsletterId: {
 			displayName: 'Newsletter ID',
@@ -80,6 +73,23 @@ export const newsletterProperties: INodeProperties[] = [
 			default: '',
 			placeholder: '120363024512399999@newsletter',
 			description: 'WhatsApp channel JID',
+		},
+	}),
+	...operationProperties('newsletter', ['createNewsletter'], {
+		newsletterName: {
+			displayName: 'Newsletter Name',
+			type: 'string',
+			required: true,
+			default: '',
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Name of the channel to create for the selected account',
+		},
+		newsletterDescription: {
+			displayName: 'Newsletter Description',
+			type: 'string',
+			default: '',
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Optional description of the channel',
 		},
 	}),
 	...operationProperties('newsletter', ['getNewsletterInfo'], {
@@ -187,10 +197,24 @@ export const executeNewsletterOperation: OperationExecutor = async function (
 	};
 
 	switch (operation) {
+		case 'createNewsletter': {
+			const description = this.getNodeParameter('newsletterDescription', itemIndex, '');
+			requestOptions.method = 'POST';
+			requestOptions.url = `${baseUrl}/newsletter/create`;
+			requestOptions.body = {
+				name: this.getNodeParameter('newsletterName', itemIndex),
+				...(description ? { description } : {}),
+			};
+			break;
+		}
+		case 'muteNewsletter':
+		case 'unmuteNewsletter':
 		case 'followNewsletter':
 		case 'subscribeNewsletterLiveUpdates':
 		case 'unfollowNewsletter': {
 			const endpoint = {
+				muteNewsletter: 'mute',
+				unmuteNewsletter: 'unmute',
 				followNewsletter: 'follow',
 				subscribeNewsletterLiveUpdates: 'live-updates',
 				unfollowNewsletter: 'unfollow',
