@@ -10,7 +10,7 @@ GOWA provides a comprehensive WhatsApp Web API implementation written in Go, sup
 
 **Use node version 2 for GOWA v10 and node version 1 for GOWA v9.** Use the 3.x package series for GOWA v8.
 
-Existing version 1 workflows keep their resource and operation IDs. **Label Chat** requires a custom server and is available only on version 1. Remove that operation before migrating to v10.
+Existing version 1 workflows keep their resource and operation IDs. **Label Chat** on version 1 still sends the label name and ID to a custom server. On version 2, use **List Labels** on GOWA v10.7.0 or later to find a label ID for the selected device.
 
 [n8n](https://n8n.io/) is a [fair-code licensed](https://docs.n8n.io/reference/license/) workflow automation platform.
 
@@ -18,6 +18,19 @@ Existing version 1 workflows keep their resource and operation IDs. **Label Chat
 [Operations](#operations)  
 [Credentials](#credentials)  
 [Usage](#usage)
+
+## GOWA v10.7.0
+
+Use package 4.5.0 or later and node version 2. Check `GET /app/info` for
+`results.labels` and `results.chat_mute` before using the corresponding operations.
+If an older server ignores the label filter, the node rejects any result
+that contains a chat without the requested label.
+
+- **Chat → List Labels** returns the selected account's labels and built-in lists in `results.data`. WhatsApp may reject label changes on non-Business accounts.
+- **Chat → Create Label** takes a name and a color from 0 to 19. Use `{{ $json.results.id }}` as the **Label ID** in a subsequent **Label Chat** step on the same device. Enter a **Chat JID** and switch **Labeled** off to remove the label from just that chat.
+- **Chat → List Chats** accepts an optional **Label ID** to filter stored chats. Version 2 requests label IDs on **List Chats** and **Get Chat Messages**. Labeled chats include `labels` in each matching row or in `results.chat_info`. Unlabeled chats omit the field.
+- **Chat → Update Label** sends only the fields you add under **Update Fields**. To rename a label without changing its color, add only **Name**. Selecting color 0 sets the first palette color. **Delete Label** removes the label from the entire account.
+- **Chat → Mute Chat** silences a chat for 8 hours, 1 week or indefinitely. Switch **Muted** off to restore notifications.
 
 ## GOWA v10.6.0
 
@@ -59,11 +72,11 @@ Use package 4.3.0 or later and workflow node version 2 for these operations. The
 
 The node version is saved in the workflow as `typeVersion`. Existing version 1 nodes keep their v9 request parameters, defaults, and output. Newly added version 2 nodes support paginated GOWA v10 lists. Package releases and workflow node versions are independent.
 
-On version 2, lists that GOWA keeps whole (devices, groups, group participants and join requests, contacts, followed channels, channel live updates) return every item by default: their **Page Size** is **0**. Chats, chat messages, schedules, Blasts, Blast recipients, and the channel directory and message history fetch one page of **25** by default. Set **Page Size** to 1–100 (1–50 for the newsletter directory and 1–1,000 for Blasts and their recipients). Enable **Ambil Semua Halaman** to collect every remaining page from the configured starting position. Device selection, filters, and credentials apply to every page. The node returns **one GOWA envelope per input item**. Read the rows from `$json.results.data`.
+On version 2, lists that GOWA keeps whole (devices, groups, group participants and join requests, contacts, labels, followed channels, channel live updates) return every item at the default **Page Size** of **0**. Chats, chat messages, schedules, Blasts, Blast recipients, and the channel directory and message history fetch one page of **25** by default. Set **Page Size** to 1–100 (1–50 for the newsletter directory and 1–1,000 for Blasts and their recipients). Enable **Ambil Semua Halaman** to collect every remaining page from the configured starting position. Device selection, filters, and credentials apply to every page. The node returns **one GOWA envelope per input item**. Read the rows from `$json.results.data`.
 
 | Operations | Starting position and continuation |
 | --- | --- |
-| Device info and registry, groups, contacts, detailed contacts, followed newsletters, group members and join requests, chats and chat messages, scheduled sends, Blasts and their recipients, active newsletter subscriptions | **Offset** defaults to 0. The next request skips the number of matching rows already read. |
+| Device info and registry, groups, contacts, detailed contacts, followed newsletters, group members and join requests, labels, chats and chat messages, scheduled sends, Blasts and their recipients, active newsletter subscriptions | **Offset** defaults to 0. The next request skips the number of matching rows already read. |
 | Newsletter directory search | Start with an optional cursor. Each subsequent request uses the exact `next_cursor` returned by GOWA while `has_more` is true. |
 | Newsletter messages | Start from the latest messages or a **Before** server ID. Follow `next_before` through short pages until an empty page. |
 | Newsletter message updates | Set a positive **After** server ID. Follow `next_after` with the same optional **Since** timestamp throughout. |
@@ -196,12 +209,14 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 
 ### Chat Management
 
-- **List Chats** - List chat conversations with an optional archive filter
+- **List Chats** - List chats with optional archive and label filters
 - **Delete Chat** - Remove the conversation from the selected account and its local history on version 2. Other participants keep their copies. This does not delete media files.
 - **Archive Chat** - Archive or unarchive a chat
 - **Request Chat History** - Ask the paired phone to sync older messages asynchronously. After they arrive, retrieve them with **Get Chat Messages**.
 - **Get Chat Messages** - Retrieve messages from a specific chat
-- **Label Chat** - Apply or remove a chat label on a custom server with the legacy endpoint (version 1 only)
+- **List Labels / Create Label / Update Label / Delete Label** - Manage account labels on version 2
+- **Label Chat** - Apply or remove a label on one chat. Version 1 requires the legacy custom endpoint.
+- **Mute Chat** - Mute or unmute chat notifications on version 2
 - **Pin Chat** - Pin or unpin a chat in the conversation list
 - **Set Disappearing Timer** - Set or disable disappearing messages for a chat
 

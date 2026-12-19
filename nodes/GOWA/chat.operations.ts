@@ -14,7 +14,9 @@ export const chatOperations = versionedOperations(
 	'listChats',
 	operationOptions({
 		archiveChat: ['Archive Chat', 'Archive or unarchive a chat'],
+		createLabel: ['Create Label', 'Create a WhatsApp label'],
 		deleteChat: ['Delete Chat', 'Delete a chat and its local history for the selected account'],
+		deleteLabel: ['Delete Label', 'Delete a label from the whole account'],
 		getChatMessages: [
 			'Get Chat Messages',
 			'Get messages from a specific chat',
@@ -25,6 +27,8 @@ export const chatOperations = versionedOperations(
 			'Apply or remove a label from a chat conversation',
 		],
 		listChats: ['List Chats', 'Get list of chats'],
+		listLabels: ['List Labels', 'List labels and built-in chat lists for the account'],
+		muteChat: ['Mute Chat', 'Mute or unmute chat notifications'],
 		pinChat: ['Pin Chat', 'Pin or unpin a chat'],
 		requestChatHistory: [
 			'Request Chat History',
@@ -35,6 +39,7 @@ export const chatOperations = versionedOperations(
 			'Set Disappearing Timer',
 			'Set or disable disappearing messages for a chat',
 		],
+		updateLabel: ['Update Label', 'Rename or recolor a label'],
 	}),
 );
 
@@ -104,6 +109,7 @@ export const chatProperties: INodeProperties[] = [
 		'pinChat',
 		'setDisappearingTimer',
 		'labelChat',
+		'muteChat',
 		'archiveChat',
 		'deleteChat',
 		'requestChatHistory',
@@ -248,7 +254,7 @@ export const chatProperties: INodeProperties[] = [
 		description: 'Timer duration for disappearing messages',
 	},
 
-	// Properties for Label Chat
+	// Only legacy custom servers need labelName when assigning a label.
 	{
 		displayName: 'Label ID',
 		name: 'labelId',
@@ -257,8 +263,7 @@ export const chatProperties: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				resource: ['chat'],
-				operation: ['labelChat'],
-				'@version': [1],
+				operation: ['labelChat', 'updateLabel', 'deleteLabel'],
 			},
 		},
 		default: '',
@@ -288,12 +293,68 @@ export const chatProperties: INodeProperties[] = [
 			show: {
 				resource: ['chat'],
 				operation: ['labelChat'],
-				'@version': [1],
 			},
 		},
 		default: true,
 		description: 'Whether to apply (true) or remove (false) the label',
 	},
+	...operationProperties('chat', ['createLabel'], {
+		labelName: {
+			displayName: 'Label Name',
+			type: 'string',
+			required: true,
+			default: '',
+			displayOptions: { show: { '@version': [2] } },
+		},
+		labelColor: {
+			displayName: 'Label Color',
+			type: 'number',
+			typeOptions: { minValue: 0, maxValue: 19, numberPrecision: 0 },
+			default: 0,
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Index in the WhatsApp label palette, from 0 to 19',
+		},
+	}),
+	...operationProperties('chat', ['updateLabel'], {
+		labelChanges: {
+			displayName: 'Update Fields',
+			type: 'collection',
+			placeholder: 'Add Field',
+			default: {},
+			displayOptions: { show: { '@version': [2] } },
+			options: [
+				{
+					displayName: 'Color',
+					name: 'color',
+					type: 'number',
+					typeOptions: { minValue: 0, maxValue: 19, numberPrecision: 0 },
+					default: 0,
+					description: 'Index in the WhatsApp label palette, from 0 to 19',
+				},
+				{ displayName: 'Name', name: 'name', type: 'string', default: '' },
+			],
+		},
+	}),
+	...operationProperties('chat', ['muteChat'], {
+		muted: {
+			displayName: 'Muted',
+			type: 'boolean',
+			default: true,
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Whether to mute chat notifications on this account',
+		},
+		durationSeconds: {
+			displayName: 'Mute Duration',
+			type: 'options',
+			options: [
+				{ name: '8 Hours', value: 28800 },
+				{ name: '1 Week', value: 604800 },
+				{ name: 'Always', value: 0 },
+			],
+			default: 0,
+			displayOptions: { show: { '@version': [2], muted: [true] } },
+		},
+	}),
 	...operationProperties('chat', ['archiveChat'], {
 		archiveChatState: {
 			displayName: 'Archived',
@@ -312,6 +373,13 @@ export const chatProperties: INodeProperties[] = [
 		},
 	}),
 	...operationProperties('chat', ['listChats'], {
+		labelId: {
+			displayName: 'Label ID',
+			type: 'string',
+			default: '',
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Only include chats carrying this label from List Labels',
+		},
 		archiveFilter: {
 			displayName: 'Archive Status',
 			type: 'options',
@@ -332,7 +400,8 @@ export const executeChatOperation: OperationExecutor = async function (
 	itemIndex: number,
 ): Promise<any> {
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
+	const baseUrl = (credentials.hostUrl as string || 'http://localhost:3000').replace(/\/$/, '');
+	const legacy = this.getNode().typeVersion === 1;
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
 	const requestOptions: RequestOptions = {
@@ -344,7 +413,7 @@ export const executeChatOperation: OperationExecutor = async function (
 
 	switch (operation) {
 		case 'listChats': {
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/chats`;
+			requestOptions.url = `${baseUrl}/chats`;
 			requestOptions.qs = {
 				search: this.getNodeParameter('search', itemIndex),
 				has_media: this.getNodeParameter('hasMedia', itemIndex),
@@ -353,11 +422,15 @@ export const executeChatOperation: OperationExecutor = async function (
 			if (archiveFilter !== '') {
 				requestOptions.qs.archived = archiveFilter;
 			}
+			if (!legacy) {
+				const labelId = this.getNodeParameter('labelId', itemIndex, '');
+				if (labelId !== '') requestOptions.qs.label_id = labelId;
+			}
 			break;
 		}
 		case 'getChatMessages':
 			const chatJidForMessages = this.getNodeParameter('chatJid', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/chat/${chatJidForMessages}/messages`;
+			requestOptions.url = `${baseUrl}/chat/${chatJidForMessages}/messages`;
 			const isFromMeValue = this.getNodeParameter('isFromMe', itemIndex);
 			requestOptions.qs = {
 				start_time: this.getNodeParameter('startTime', itemIndex),
@@ -372,7 +445,7 @@ export const executeChatOperation: OperationExecutor = async function (
 		case 'pinChat':
 			const chatJidForPin = this.getNodeParameter('chatJid', itemIndex) as string;
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/chat/${chatJidForPin}/pin`;
+			requestOptions.url = `${baseUrl}/chat/${chatJidForPin}/pin`;
 			requestOptions.body = {
 				pinned: this.getNodeParameter('pinned', itemIndex),
 			};
@@ -380,33 +453,68 @@ export const executeChatOperation: OperationExecutor = async function (
 		case 'setDisappearingTimer':
 			const chatJidForDisappearing = this.getNodeParameter('chatJid', itemIndex) as string;
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/chat/${chatJidForDisappearing}/disappearing`;
+			requestOptions.url = `${baseUrl}/chat/${chatJidForDisappearing}/disappearing`;
 			requestOptions.body = {
 				timer_seconds: this.getNodeParameter('timerSeconds', itemIndex),
 			};
 			break;
-		case 'labelChat':
-			if (this.getNode().typeVersion >= 2) {
-				throw new NodeOperationError(this.getNode(), 'GOWA v10 does not support Label Chat', { itemIndex });
-			}
-			const chatJidForLabel = this.getNodeParameter('chatJid', itemIndex) as string;
+		case 'listLabels':
+			requestOptions.url = `${baseUrl}/labels`;
+			break;
+		case 'createLabel':
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/chat/${chatJidForLabel}/label`;
+			requestOptions.url = `${baseUrl}/labels`;
+			requestOptions.body = {
+				name: this.getNodeParameter('labelName', itemIndex),
+				color: this.getNodeParameter('labelColor', itemIndex),
+			};
+			break;
+		case 'deleteLabel':
+		case 'updateLabel': {
+			const labelId = this.getNodeParameter('labelId', itemIndex) as string;
+			if (!labelId || labelId === '.' || labelId === '..') {
+				throw new NodeOperationError(this.getNode(), 'Choose a label ID from List Labels', { itemIndex });
+			}
+			requestOptions.url = `${baseUrl}/labels/${encodeURIComponent(labelId)}`;
+			if (operation === 'deleteLabel') {
+				requestOptions.method = 'DELETE';
+				delete requestOptions.body;
+			} else {
+				const changes = this.getNodeParameter('labelChanges', itemIndex, {}) as { name?: string; color?: number };
+				if (changes.name === undefined && changes.color === undefined) {
+					throw new NodeOperationError(this.getNode(), 'Choose a name or color to update', { itemIndex });
+				}
+				requestOptions.method = 'PATCH';
+				requestOptions.body = changes;
+			}
+			break;
+		}
+		case 'labelChat': {
+			const chatJid = this.getNodeParameter('chatJid', itemIndex) as string;
+			requestOptions.method = 'POST';
+			requestOptions.url = `${baseUrl}/chat/${legacy ? chatJid : encodeURIComponent(chatJid)}/label`;
 			requestOptions.body = {
 				label_id: this.getNodeParameter('labelId', itemIndex),
-				label_name: this.getNodeParameter('labelName', itemIndex),
+				...(legacy && { label_name: this.getNodeParameter('labelName', itemIndex) }),
 				labeled: this.getNodeParameter('labeled', itemIndex),
 			};
 			break;
+		}
+		case 'muteChat':
 		case 'deleteChat':
 		case 'archiveChat':
 		case 'requestChatHistory': {
 			const chatJid = encodeURIComponent(String(this.getNodeParameter('chatJid', itemIndex)));
-			const chatUrl = `${baseUrl.replace(/\/$/, '')}/chat/${chatJid}`;
+			const chatUrl = `${baseUrl}/chat/${chatJid}`;
 			requestOptions.method = 'POST';
 			if (operation === 'deleteChat') {
 				requestOptions.url = `${chatUrl}/delete`;
 				delete requestOptions.body;
+			} else if (operation === 'muteChat') {
+				requestOptions.url = `${chatUrl}/mute`;
+				const muted = this.getNodeParameter('muted', itemIndex);
+				requestOptions.body = { muted };
+				if (muted) requestOptions.body.duration_seconds = this.getNodeParameter('durationSeconds', itemIndex);
 			} else if (operation === 'archiveChat') {
 				requestOptions.url = `${chatUrl}/archive`;
 				requestOptions.body = { archived: this.getNodeParameter('archiveChatState', itemIndex) };
@@ -420,14 +528,27 @@ export const executeChatOperation: OperationExecutor = async function (
 			throw new NodeOperationError(this.getNode(), `Unknown chat operation: ${operation}`);
 	}
 
-	if (this.getNode().typeVersion === 1 && (operation === 'listChats' || operation === 'getChatMessages')) {
-		requestOptions.qs.limit = this.getNodeParameter('limit', itemIndex);
-		requestOptions.qs.offset = this.getNodeParameter('offset', itemIndex);
+	if (operation === 'listChats' || operation === 'getChatMessages') {
+		if (legacy) {
+			requestOptions.qs.limit = this.getNodeParameter('limit', itemIndex);
+			requestOptions.qs.offset = this.getNodeParameter('offset', itemIndex);
+		} else {
+			requestOptions.qs.include_labels = true;
+		}
 	}
 
-	return requestOperation.call(this, itemIndex, operation, {
+	const response = await requestOperation.call(this, itemIndex, operation, {
 		...requestOptions,
 		headers: deviceIdHeader,
 		json: true,
 	});
+
+	// Older servers silently ignore label_id. Never pass unrelated chats to later workflow steps.
+	const filter = requestOptions.qs.label_id;
+	if (filter !== undefined && response.results.data.some(
+		({ labels }: { labels?: string[] }) => !Array.isArray(labels) || !labels.includes(filter),
+	)) {
+		throw new NodeOperationError(this.getNode(), 'The label filter did not match every chat. Check that the server supports GOWA v10.7.0 labels.', { itemIndex });
+	}
+	return response;
 };

@@ -12,7 +12,7 @@ export const listOperations = {
 		getMyDetailedContacts: 'offset',
 	},
 	group: { getGroupParticipants: 'offset', getParticipantRequests: 'offset' },
-	chat: { listChats: 'offset', getChatMessages: 'offset' },
+	chat: { listChats: 'offset', getChatMessages: 'offset', listLabels: 'offset' },
 	send: { listScheduledSends: 'offset', listBlasts: 'offset', listBlastRecipients: 'offset' },
 	newsletter: {
 		listNewsletterLiveUpdates: 'offset',
