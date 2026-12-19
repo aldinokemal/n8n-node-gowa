@@ -25,29 +25,34 @@ parameters, v9 defaults and output shape. Version 2 uses the operation map in
 execution tied to the same operations.
 
 Version 2 reads complete lists (devices, groups, members, contacts, followed
-channels, live updates) whole by default (Page Size 0) and other lists one page
-of 25. **Ambil Semua Halaman** collects
-the remaining pages from the configured position, using the same input item's
-credentials, device and filters. [pagination.ts](nodes/GOWA/pagination.ts)
+channels, live updates, labels) whole by default (Page Size 0) and other lists
+one page of 25. **Ambil Semua Halaman** collects the remaining pages from the
+configured position, using the same input item's credentials, device and filters. [pagination.ts](nodes/GOWA/pagination.ts)
 returns one envelope only after all requested pages succeed. A failed second
 page must fail that item; with `continueOnFail`, return an error item without
 partial rows. Exercise both workflow versions using [the pagination tests](tests/pagination.test.cjs).
 
 Fields and operations that need a GOWA v10 server show only on version 2 through
 `'@version': [2]`. The [device](nodes/GOWA/device.operations.ts) and
-[chat](nodes/GOWA/chat.operations.ts) operation lists differ by version. Keep
-`labelChat` only on v1 for custom servers. Pairing-code requests on both
-resources App and Device use the JSON body on v2 and the query on v1. Reuse
-`sendHeaders` for keyed sends, including scheduled sends and forwards.
+[chat](nodes/GOWA/chat.operations.ts) operation lists differ by version. Keep the
+legacy `labelChat` body with `label_name` on v1. Version 2 sends only `label_id`
+and `labeled`, including false. On v2 request `include_labels=true` on both chat
+reads independently of the optional `label_id` list filter. Reject filtered
+results if any row lacks the requested label. Preserve omitted
+label fields on PATCH, including the distinction between an omitted color and 0.
+
+Pairing-code requests on both resources App and Device use the JSON body on
+v2 and the query on v1. Reuse `sendHeaders` for keyed sends, including
+scheduled sends and forwards.
 [The v10 feature tests](tests/v10-features.test.cjs) cover both versions.
 
 Use the raw Device ID in workflows. `getDeviceIdHeader` encodes it once on v2, including for Blast and device paths. Resolve credentials and authenticate each v2 request with the same item index.
 
 The v2 operation list in `properties.ts` guards profile About, avatar removal,
-channel creation and muting, poll votes, group membership settings and chat
-deletion at execution as well as in the selector. Preserve an explicit
-`false` for join approval and require an explicit array for votes. An empty
-array withdraws the vote.
+channel creation and muting, poll votes, group membership settings, chat
+deletion, label management and chat muting at execution and in the selector.
+Preserve an explicit `false` for join approval and require an explicit array
+for votes. An empty array withdraws the vote.
 
 Keep native call rejection on both versions. Only version 2 exposes the
 GOWA v10.2 voice operations. Keep media tokens in headers and require

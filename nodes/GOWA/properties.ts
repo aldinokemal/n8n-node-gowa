@@ -5,6 +5,7 @@ type OperationLabel = readonly [name: string, action: string, description?: stri
 export const v2Only = new Set([
 	'changeAbout', 'voteInPoll', 'setGroupMemberAddMode', 'setGroupJoinApproval', 'deleteChat',
 	'removeAvatar', 'createNewsletter', 'muteNewsletter', 'unmuteNewsletter',
+	'listLabels', 'createLabel', 'updateLabel', 'deleteLabel', 'muteChat',
 ]);
 
 // Keep the selector and execution guard in agreement for saved v1 workflows.
@@ -15,7 +16,7 @@ export function versionedOperations(resource: string, defaultOperation: string, 
 		type: 'options',
 		noDataExpression: true,
 		displayOptions: { show: { resource: [resource], '@version': [version] } },
-		options: choices.filter(({ value }) => version === 1 ? !v2Only.has(String(value)) : value !== 'labelChat'),
+		options: choices.filter(({ value }) => version === 2 || !v2Only.has(String(value))),
 		default: defaultOperation,
 	}));
 }

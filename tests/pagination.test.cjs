@@ -36,7 +36,7 @@ async function run(typeVersion, inputs, send, continueOnFail = false, credential
 }
 
 const completeLists = new Set(['getDeviceInfo', 'listDevices', 'getMyGroups', 'getMyNewsletters', 'getMyContacts',
-	'getMyDetailedContacts', 'getGroupParticipants', 'getParticipantRequests', 'listNewsletterLiveUpdates']);
+	'getMyDetailedContacts', 'getGroupParticipants', 'getParticipantRequests', 'listNewsletterLiveUpdates', 'listLabels']);
 const lists = [
 	['app', 'getDeviceInfo', '/devices'],
 	['device', 'listDevices', '/devices'],
@@ -47,6 +47,7 @@ const lists = [
 	['group', 'getGroupParticipants', '/group/participants', { groupId: '123@g.us' }],
 	['group', 'getParticipantRequests', '/group/participant-requests', { groupId: '123@g.us' }],
 	['chat', 'listChats', '/chats'],
+	['chat', 'listLabels', '/labels'],
 	['chat', 'getChatMessages', '/chat/123@g.us/messages', { chatJid: '123@g.us' }],
 	['send', 'listScheduledSends', '/send/schedules'],
 	['newsletter', 'listNewsletterLiveUpdates', '/newsletter/live-updates'],
@@ -90,6 +91,10 @@ test('complete lists read every item and other lists one page of 25 by default o
 			const output = await run(2, [params], (request) => {
 				calls++;
 				assert.equal(decodeURIComponent(request.url), host + path);
+				if (operation === 'listChats' || operation === 'getChatMessages') {
+					assert.equal(request.qs.include_labels, true);
+					assert.equal(request.qs.label_id, undefined);
+				}
 				const data = records.slice(0, 25);
 				if (mode === 'offset') {
 					assert.deepEqual([request.qs.limit, request.qs.offset], [size, 0]);
@@ -134,6 +139,37 @@ test('Get My Groups includes participants only when enabled on v2 and keeps them
 	assert.deepEqual(output[1].results.data, rows);
 });
 
+test('v2 label pages and filtered chats keep the input device and filter on each request', async () => {
+	const base = { resource: 'chat', returnAll: true };
+	const labels = [{ id: '1' }, { id: '7' }];
+	const chats = [{ jid: '123@lid', labels: ['1', '7'] }, { jid: '456@lid', labels: ['7'] }];
+	const seen = [];
+	const result = await run(2, [
+		{ ...base, operation: 'listLabels', completePageSize: 1, deviceIdOverride: 'desk+1' },
+		{ ...base, operation: 'listChats', pageSize: 1, labelId: '7', archiveFilter: 'false' },
+	], ({ headers, qs, url }, i) => {
+		assert.equal(url, host + '/' + i + (i ? '/chats' : '/labels'));
+		assert.equal(headers['X-Device-Id'], i ? 'sales%202' : 'desk%2B1');
+		assert.equal(qs.label_id, i ? '7' : undefined);
+		assert.equal(qs.include_labels, i ? true : undefined);
+		assert.equal(qs.archived, i ? 'false' : undefined);
+		seen.push([i, qs.offset]);
+		return offsetPage(i ? chats : labels, qs);
+	}, false, (i) => ({ hostUrl: host + '/' + i, deviceId: 'sales 2' }));
+	assert.deepEqual(seen, [[0, 0], [0, 1], [1, 0], [1, 1]]);
+	assert.deepEqual(result, [envelope({ data: labels }), envelope({ data: chats })]);
+});
+
+test('v2 refuses unfiltered results from a server that ignores the label filter', async () => {
+	const input = { resource: 'chat', operation: 'listChats', labelId: '7', pageSize: 1, returnAll: true };
+	for (const unrelated of [{ jid: '456@lid' }, { jid: '456@lid', labels: ['17'] }]) {
+		const rows = [{ jid: '123@lid', labels: ['7'] }, unrelated];
+		const output = await run(2, [input], ({ qs }) => offsetPage(rows, qs), true);
+		assert.match(output[0].error, /label filter/);
+		assert.equal(output[0].results, undefined);
+	}
+});
+
 test('a saved v1 groups workflow and its full roster still work on GOWA v9', async () => {
 	const saved = JSON.parse('{"typeVersion":1,"parameters":{"resource":"user","operation":"getMyGroups","deviceIdOverride":"office"}}');
 	const legacy = envelope({ data: [{ JID: '123@g.us', Participants: [{ JID: '1@s.whatsapp.net' }] }] });
@@ -148,7 +184,7 @@ test('a saved v1 groups workflow and its full roster still work on GOWA v9', asy
 
 test('saved v1 paged operations keep their explicit sizes and offsets on v9', async () => {
 	const saved = { resource: 'chat', operation: 'listChats', limit: 7, offset: 14, search: 'old', archiveFilter: 'false' };
-	const output = await run(1, [saved], ({ qs }) => {
+	const output = await run(1, [{ ...saved, labelId: '7' }], ({ qs }) => {
 		assert.deepEqual(qs, { limit: 7, offset: 14, search: 'old', has_media: false, archived: 'false' });
 		return offsetPage(records, qs);
 	});

@@ -117,17 +117,66 @@ test('device pairing keeps phone numbers out of the URL on v2', async () => {
 	assert.deepEqual(v1.qs, { phone });
 });
 
-test('Label Chat is available only for legacy nodes using a custom server', async () => {
+test('Label Chat keeps label_name on v1 and only sends the ID and boolean on v2', async () => {
 	const input = { resource: 'chat', operation: 'labelChat', chatJid: '123@g.us', labelId: '1', labelName: 'Test' };
 	const hasLabelChat = (typeVersion) => node.description.properties.find((property) =>
 		property.name === 'operation' && NodeHelpers.displayParameter(input, property, { typeVersion }, node.description))
 		.options.some(({ value }) => value === 'labelChat');
 	assert.equal(hasLabelChat(1), true);
-	assert.equal(hasLabelChat(2), false);
+	assert.equal(hasLabelChat(2), true);
 	const v1 = await request(1, input);
 	assert.equal(v1.url, host + '/chat/123@g.us/label');
 	assert.deepEqual(v1.body, { label_id: '1', label_name: 'Test', labeled: true });
-	await assert.rejects(request(2, input), /Label Chat/);
+	assert.equal(resolve(2, input).labelName, undefined);
+	for (const labeled of [true, false]) {
+		const v2 = await request(2, { ...input, labeled });
+		assert.equal(v2.method, 'POST');
+		assert.equal(v2.url, host + '/chat/123%40g.us/label');
+		assert.deepEqual(v2.body, { label_id: '1', labeled });
+	}
+});
+
+test('only v2 exposes label management and chat mute operations', async () => {
+	const ops = (typeVersion) => node.description.properties.find((field) => field.name === 'operation' &&
+		NodeHelpers.displayParameter({ resource: 'chat' }, field, { typeVersion }, node.description))
+		.options.map(({ value }) => value);
+	for (const operation of ['listLabels', 'createLabel', 'updateLabel', 'deleteLabel', 'muteChat']) {
+		assert.equal(ops(1).includes(operation), false);
+		assert.equal(ops(2).includes(operation), true);
+		await assert.rejects(request(1, { resource: 'chat', operation }), /version 2/);
+	}
+});
+
+test('label edits omit unchanged fields, preserve zero and distinguish deleting a label from unlabeling a chat', async () => {
+	const chat = { resource: 'chat', deviceIdOverride: 'desk +1' };
+	for (const [input, method, path, body] of [
+		[{ operation: 'createLabel', labelName: 'Lead', labelColor: 19 }, 'POST', '/labels', { name: 'Lead', color: 19 }],
+		[{ operation: 'updateLabel', labelId: '7', labelChanges: { name: 'Paid' } }, 'PATCH', '/labels/7', { name: 'Paid' }],
+		[{ operation: 'updateLabel', labelId: '7', labelChanges: { color: 0 } }, 'PATCH', '/labels/7', { color: 0 }],
+		[{ operation: 'updateLabel', labelId: '7', labelChanges: { name: 'Order', color: 4 } }, 'PATCH', '/labels/7', { name: 'Order', color: 4 }],
+		[{ operation: 'deleteLabel', labelId: '7' }, 'DELETE', '/labels/7', undefined],
+	]) {
+		const sent = await request(2, { ...chat, ...input });
+		assert.deepEqual([sent.method, sent.url, sent.body], [method, host + path, body]);
+		assert.equal(sent.headers['X-Device-Id'], 'desk%20%2B1');
+	}
+	await assert.rejects(request(2, { ...chat, operation: 'updateLabel', labelId: '7' }), /name or color/i);
+	for (const labelId of ['', '.', '..']) {
+		await assert.rejects(request(2, { ...chat, operation: 'deleteLabel', labelId }), /label ID/);
+	}
+});
+
+test('v2 chat mute accepts each duration and unmute omits any saved duration', async () => {
+	const input = { resource: 'chat', operation: 'muteChat', chatJid: '123@lid' };
+	for (const durationSeconds of [0, 28800, 604800]) {
+		const sent = await request(2, { ...input, muted: true, durationSeconds });
+		assert.equal(sent.url, host + '/chat/123%40lid/mute');
+		assert.equal(sent.method, 'POST');
+		assert.deepEqual(sent.body, { muted: true, duration_seconds: durationSeconds });
+	}
+	const off = { ...input, muted: false, durationSeconds: 604800 };
+	assert.equal(resolve(2, off).durationSeconds, undefined);
+	assert.deepEqual((await request(2, off)).body, { muted: false });
 });
 
 test('voice controls are opt-in and scoped to the version 2 device and call', async () => {
@@ -270,6 +319,9 @@ test('version 2 keeps preview metadata and styling out of ordinary messages', as
 test('v2 action routes encode device IDs once and use each input item for auth', async () => {
 	const inputs = [
 		{ resource: 'chat', operation: 'deleteChat', chatJid: '123@g.us', deviceIdOverride: 'desk+1' },
+		{ resource: 'chat', operation: 'labelChat', labelId: '7', chatJid: '123@g.us', labeled: false },
+		{ resource: 'chat', operation: 'muteChat', chatJid: '123@g.us', muted: false },
+		{ resource: 'chat', operation: 'updateLabel', labelId: '7', labelChanges: { color: 0 } },
 		{ resource: 'group', operation: 'setGroupJoinApproval', groupId: '123@g.us', joinApproval: false },
 		{ resource: 'user', operation: 'changeAbout', about: 'Open' },
 		{ resource: 'user', operation: 'removeAvatar' },
