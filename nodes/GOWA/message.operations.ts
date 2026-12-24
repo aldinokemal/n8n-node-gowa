@@ -179,11 +179,11 @@ export const executeMessageOperation: OperationExecutor = async function (
 
 	switch (operation) {
 		case 'deleteMessage':
-			requestOptions.url = `${baseUrl}/message/${messageId}/delete`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/delete`;
 			break;
 		case 'downloadMedia':
 			requestOptions.method = 'GET';
-			requestOptions.url = `${baseUrl}/message/${messageId}/download`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/download`;
 			requestOptions.qs = { phone: phoneOrGroupId };
 			delete requestOptions.body;
 			break;
@@ -206,11 +206,11 @@ export const executeMessageOperation: OperationExecutor = async function (
 		}
 		case 'reactMessage':
 			const emoji = this.getNodeParameter('emoji', itemIndex) as string;
-			requestOptions.url = `${baseUrl}/message/${messageId}/reaction`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/reaction`;
 			requestOptions.body.emoji = emoji;
 			break;
 		case 'forwardMessage':
-			requestOptions.url = `${baseUrl}/message/${messageId}/forward`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/forward`;
 			requestOptions.body.force_reupload = this.getNodeParameter('forceReupload', itemIndex);
 			break;
 		case 'pinMessage':
@@ -221,23 +221,23 @@ export const executeMessageOperation: OperationExecutor = async function (
 			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/unpin`;
 			break;
 		case 'markAsPlayed':
-			requestOptions.url = `${baseUrl}/message/${messageId}/played`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/played`;
 			break;
 		case 'readMessage':
-			requestOptions.url = `${baseUrl}/message/${messageId}/read`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/read`;
 			break;
 		case 'revokeMessage':
-			requestOptions.url = `${baseUrl}/message/${messageId}/revoke`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/revoke`;
 			break;
 		case 'starMessage':
-			requestOptions.url = `${baseUrl}/message/${messageId}/star`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/star`;
 			break;
 		case 'unstarMessage':
-			requestOptions.url = `${baseUrl}/message/${messageId}/unstar`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/unstar`;
 			break;
 		case 'updateMessage': {
 			const newMessage = this.getNodeParameter('newMessage', itemIndex) as string;
-			requestOptions.url = `${baseUrl}/message/${messageId}/update`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/update`;
 			requestOptions.body.message = newMessage;
 			const mediaType = this.getNodeParameter('editMediaType', itemIndex, '');
 			if (mediaType) {

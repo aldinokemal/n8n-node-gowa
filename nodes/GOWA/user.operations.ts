@@ -166,9 +166,10 @@ export const executeUserOperation: OperationExecutor = async function (
 		case 'setAvatar':
 			const binaryPropertyName = this.getNodeParameter('avatarFile', itemIndex) as string;
 			const binaryData = this.helpers.assertBinaryData(itemIndex, binaryPropertyName);
+			const fileBuffer = await this.helpers.getBinaryDataBuffer(itemIndex, binaryPropertyName);
 			const formData = {
 				avatar: {
-					value: binaryData.data,
+					value: fileBuffer,
 					options: {
 						filename: binaryData.fileName || 'file',
 						contentType: binaryData.mimeType,
