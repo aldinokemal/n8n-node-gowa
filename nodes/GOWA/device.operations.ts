@@ -7,7 +7,7 @@ import {
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
 import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
-import { operationProperties, v2Only } from './properties';
+import { operationOptions, operationProperties, v2Only } from './properties';
 
 const proxyOperations = ['checkDeviceProxy', 'getDeviceProxy', 'setDeviceProxy'];
 const webhookOperations = ['getDeviceWebhook', 'updateDeviceWebhook'];
@@ -22,92 +22,22 @@ const deviceOperation: INodeProperties = {
 			resource: ['device'],
 		},
 	},
-	options: [
-		{
-			name: 'Add Device',
-			value: 'addDevice',
-			description: 'Create a new device slot for multi-device management',
-			action: 'Add a new device',
-		},
-		{
-			name: 'Check Device Proxy',
-			value: 'checkDeviceProxy',
-			description: 'Check whether WhatsApp Web is reachable through the device proxy or a proxy URL',
-			action: 'Check device proxy',
-		},
-		{
-			name: 'Get Device',
-			value: 'getDevice',
-			description: 'Get detailed information about a specific device',
-			action: 'Get device info',
-		},
-		{
-			name: 'Get Device Proxy',
-			value: 'getDeviceProxy',
-			description: 'Get the proxy a specific device uses, with credentials masked',
-			action: 'Get device proxy',
-		},
-		{
-			name: 'Get Device Status',
-			value: 'getDeviceStatus',
-			description: 'Get the current connection status of a specific device',
-			action: 'Get device connection status',
-		},
-		{
-			name: 'Get Device Webhook',
-			value: 'getDeviceWebhook',
-			description: 'Get the webhook settings of a specific device',
-			action: 'Get device webhook',
-		},
-		{
-			name: 'List Devices',
-			value: 'listDevices',
-			description: 'Returns all registered devices with their connection status',
-			action: 'List all devices',
-		},
-		{
-			name: 'Login Device',
-			value: 'loginDevice',
-			description: 'Initiate QR code login for a specific device',
-			action: 'Login device with QR code',
-		},
-		{
-			name: 'Login Device with Code',
-			value: 'loginDeviceWithCode',
-			description: 'Initiate pairing code login for a specific device',
-			action: 'Login device with pairing code',
-		},
-		{
-			name: 'Logout Device',
-			value: 'logoutDevice',
-			description: 'Logout a specific device from WhatsApp and remove its session',
-			action: 'Logout device',
-		},
-		{
-			name: 'Reconnect Device',
-			value: 'reconnectDevice',
-			description: 'Reconnect a specific device to WhatsApp',
-			action: 'Reconnect device',
-		},
-		{
-			name: 'Remove Device',
-			value: 'removeDevice',
-			description: 'Remove a device from the server (does not logout from WhatsApp)',
-			action: 'Remove a device',
-		},
-		{
-			name: 'Set Device Proxy',
-			value: 'setDeviceProxy',
-			description: 'Set or clear the proxy for a specific device',
-			action: 'Set device proxy',
-		},
-		{
-			name: 'Update Device Webhook',
-			value: 'updateDeviceWebhook',
-			description: 'Change or clear the webhook settings of a specific device',
-			action: 'Update device webhook',
-		},
-	],
+	options: operationOptions({
+		addDevice: ['Add Device', 'Add a new device', 'Create a new device slot for multi-device management'],
+		checkDeviceProxy: ['Check Device Proxy', 'Check device proxy', 'Check whether WhatsApp Web is reachable through the device proxy or a proxy URL'],
+		getDevice: ['Get Device', 'Get device info', 'Get detailed information about a specific device'],
+		getDeviceProxy: ['Get Device Proxy', 'Get device proxy', 'Get the proxy a specific device uses, with credentials masked'],
+		getDeviceStatus: ['Get Device Status', 'Get device connection status', 'Get the current connection status of a specific device'],
+		getDeviceWebhook: ['Get Device Webhook', 'Get device webhook', 'Get the webhook settings of a specific device'],
+		listDevices: ['List Devices', 'List all devices', 'Returns all registered devices with their connection status'],
+		loginDevice: ['Login Device', 'Login device with QR code', 'Initiate QR code login for a specific device'],
+		loginDeviceWithCode: ['Login Device with Code', 'Login device with pairing code', 'Initiate pairing code login for a specific device'],
+		logoutDevice: ['Logout Device', 'Logout device', 'Logout a specific device from WhatsApp and remove its session'],
+		reconnectDevice: ['Reconnect Device', 'Reconnect device', 'Reconnect a specific device to WhatsApp'],
+		removeDevice: ['Remove Device', 'Remove a device', 'Remove a device from the server (does not logout from WhatsApp)'],
+		setDeviceProxy: ['Set Device Proxy', 'Set device proxy', 'Set or clear the proxy for a specific device'],
+		updateDeviceWebhook: ['Update Device Webhook', 'Update device webhook', 'Change or clear the webhook settings of a specific device'],
+	}),
 	default: 'listDevices',
 };
 
