@@ -6,7 +6,7 @@ import {
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
 import { operationOptions, operationProperties, versionedOperations } from './properties';
-import { getOperationCredentials, requestOperation } from './versioned-list';
+import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
 import { getDeviceIdHeader } from './app.operations';
 import { idempotencyKey, sendHeaders } from './send.operations';
 
@@ -30,10 +30,12 @@ export const messageOperations = versionedOperations(
 			'Mark an audio message as played',
 			'Send a played receipt for an incoming audio message or voice note',
 		],
+		pinMessage: ['Pin Message', 'Pin a message', 'Pin a message for everyone in the chat'],
 		reactMessage: ['React to Message', 'React to a message'],
 		readMessage: ['Read Message', 'Mark message as read'],
 		revokeMessage: ['Revoke Message', 'Revoke a message'],
 		starMessage: ['Star Message', 'Star a message'],
+		unpinMessage: ['Unpin Message', 'Unpin a message', 'Unpin a message for everyone in the chat'],
 		unstarMessage: ['Unstar Message', 'Unstar a message'],
 		updateMessage: ['Update Message', 'Update a message'],
 		voteInPoll: ['Vote in Poll', 'Vote in a poll or withdraw a vote'],
@@ -102,6 +104,20 @@ export const messageProperties: INodeProperties[] = [
 		default: '',
 		description: 'The new content of the message',
 	},
+	...operationProperties('message', ['pinMessage'], {
+		pinDuration: {
+			displayName: 'Pin Duration',
+			type: 'options',
+			displayOptions: { show: { '@version': [2] } },
+			options: [
+				{ name: '24 Hours', value: 86400 },
+				{ name: '7 Days', value: 604800 },
+				{ name: '30 Days', value: 2592000 },
+			],
+			default: 604800,
+			description: 'How long the message stays pinned',
+		},
+	}),
 	...operationProperties('message', ['forwardMessage'], {
 		idempotencyKey,
 		forceReupload: {
@@ -150,7 +166,7 @@ export const executeMessageOperation: OperationExecutor = async function (
 	const phoneOrGroupId = this.getNodeParameter('phoneOrGroupId', itemIndex) as string;
 
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
+	const baseUrl = getBaseUrl(credentials);
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
 	const requestOptions: RequestOptions = {
@@ -163,11 +179,11 @@ export const executeMessageOperation: OperationExecutor = async function (
 
 	switch (operation) {
 		case 'deleteMessage':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/delete`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/delete`;
 			break;
 		case 'downloadMedia':
 			requestOptions.method = 'GET';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/download`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/download`;
 			requestOptions.qs = { phone: phoneOrGroupId };
 			delete requestOptions.body;
 			break;
@@ -184,37 +200,44 @@ export const executeMessageOperation: OperationExecutor = async function (
 			if (!Array.isArray(options) || !options.every((option) => typeof option === 'string' && option.trim())) {
 				throw new NodeOperationError(this.getNode(), 'Selected Options must be an array of option names', { itemIndex });
 			}
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${encodeURIComponent(messageId)}/poll-vote`;
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/poll-vote`;
 			requestOptions.body.options = options;
 			break;
 		}
 		case 'reactMessage':
 			const emoji = this.getNodeParameter('emoji', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/reaction`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/reaction`;
 			requestOptions.body.emoji = emoji;
 			break;
 		case 'forwardMessage':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/forward`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/forward`;
 			requestOptions.body.force_reupload = this.getNodeParameter('forceReupload', itemIndex);
 			break;
+		case 'pinMessage':
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/pin`;
+			requestOptions.body.duration = this.getNodeParameter('pinDuration', itemIndex);
+			break;
+		case 'unpinMessage':
+			requestOptions.url = `${baseUrl}/message/${encodeURIComponent(messageId)}/unpin`;
+			break;
 		case 'markAsPlayed':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/played`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/played`;
 			break;
 		case 'readMessage':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/read`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/read`;
 			break;
 		case 'revokeMessage':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/revoke`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/revoke`;
 			break;
 		case 'starMessage':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/star`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/star`;
 			break;
 		case 'unstarMessage':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/unstar`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/unstar`;
 			break;
 		case 'updateMessage': {
 			const newMessage = this.getNodeParameter('newMessage', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/message/${messageId}/update`;
+			requestOptions.url = `${baseUrl}/message/${messageId}/update`;
 			requestOptions.body.message = newMessage;
 			const mediaType = this.getNodeParameter('editMediaType', itemIndex, '');
 			if (mediaType) {

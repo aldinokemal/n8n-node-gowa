@@ -72,11 +72,11 @@ Use package 4.3.0 or later and workflow node version 2 for these operations. The
 
 The node version is saved in the workflow as `typeVersion`. Existing version 1 nodes keep their v9 request parameters, defaults, and output. Newly added version 2 nodes support paginated GOWA v10 lists. Package releases and workflow node versions are independent.
 
-On version 2, lists that GOWA keeps whole (devices, groups, group participants and join requests, contacts, labels, followed channels, channel live updates) return every item at the default **Page Size** of **0**. Chats, chat messages, schedules, Blasts, Blast recipients, and the channel directory and message history fetch one page of **25** by default. Set **Page Size** to 1–100 (1–50 for the newsletter directory and 1–1,000 for Blasts and their recipients). Enable **Ambil Semua Halaman** to collect every remaining page from the configured starting position. Device selection, filters, and credentials apply to every page. The node returns **one GOWA envelope per input item**. Read the rows from `$json.results.data`.
+On version 2, lists that GOWA keeps whole (devices, groups, group participants and join requests, contacts, blocklist, labels, followed channels, channel live updates) return every item at the default **Page Size** of **0**. Chats, chat messages, call logs, schedules, Blasts, Blast recipients, and the channel directory and message history fetch one page of **25** by default. Set **Page Size** to 1–100 (1–50 for the newsletter directory and 1–1,000 for Blasts and their recipients). Enable **Ambil Semua Halaman** to collect every remaining page from the configured starting position. Device selection, filters, and credentials apply to every page. The node returns **one GOWA envelope per input item**. Read the rows from `$json.results.data`.
 
 | Operations | Starting position and continuation |
 | --- | --- |
-| Device info and registry, groups, contacts, detailed contacts, followed newsletters, group members and join requests, labels, chats and chat messages, scheduled sends, Blasts and their recipients, active newsletter subscriptions | **Offset** defaults to 0. The next request skips the number of matching rows already read. |
+| Device info and registry, groups, contacts, detailed contacts, blocklist, call logs, followed newsletters, group members and join requests, labels, chats and chat messages, scheduled sends, Blasts and their recipients, active newsletter subscriptions | **Offset** defaults to 0. The next request skips the number of matching rows already read. |
 | Newsletter directory search | Start with an optional cursor. Each subsequent request uses the exact `next_cursor` returned by GOWA while `has_more` is true. |
 | Newsletter messages | Start from the latest messages or a **Before** server ID. Follow `next_before` through short pages until an empty page. |
 | Newsletter message updates | Set a positive **After** server ID. Follow `next_after` with the same optional **Since** timestamp throughout. |
@@ -135,6 +135,7 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 - **Reconnect Device** - Reconnect a specific device to WhatsApp
 - **Get Device Status** - Check a device's connection. On supporting servers, `results.is_business` is true for a logged-in account with a Business platform or business name. False can also mean the metadata is unavailable.
 - **Get Device Proxy / Set Device Proxy / Check Device Proxy** - (Node version 2, GOWA v10) Read, set, or test a device's own proxy. **Add Device** also accepts an optional **Proxy URL** on version 2. An empty **Proxy URL** in **Set Device Proxy** returns the device to the server's `WHATSAPP_PROXY`; in **Check Device Proxy** it tests the device's current proxy. GOWA masks proxy credentials in its responses.
+- **Get Device Webhook / Update Device Webhook** - Read or change a device's own webhook on version 2. Only the fields you add under **Update Fields** change. Changing the URL clears the secret and headers unless you add them again. An empty **URL** returns the device to the global webhook. Responses report only whether a secret or headers are set. n8n saves typed values in the workflow and its exports, so supply the secret and credential headers through expressions and protect the execution data.
 
 ### Send Messages
 
@@ -168,6 +169,7 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 - **Forward Message** - Forward a stored message by ID to the destination phone number or group. Version 2 supports [Idempotency Key](#example-retry-sends-safely).
 - **Star Message** - Star a message
 - **Unstar Message** - Unstar a message
+- **Pin Message / Unpin Message** - Pin a stored message for everyone in the chat for 24 hours, 7 days or 30 days, or unpin it, on version 2. Group permissions may restrict pinning.
 
 ### Group Management
 
@@ -197,6 +199,7 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 ### Call Management
 
 - **Reject Call** - Reject a ringing call using the caller JID and call ID from the GOWA `call.offer` webhook
+- **List Call Logs** - List incoming calls recorded while the device was connected, newest first, with an optional **Chat JID** filter, on version 2. Outgoing calls and durations are not recorded.
 
 Version 2 adds direct voice controls for GOWA v10.2.0 with
 `WHATSAPP_VOIP_ENABLED=true`. The official Docker image includes the voice plugin.
@@ -234,6 +237,8 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 - **Get My Newsletters** - Get list of newsletters the user follows
 - **Get My Contacts** - Get list of user contacts
 - **Check Contact** - Check if contact is on WhatsApp
+- **Get My Blocklist** - List the selected account's blocked contacts on version 2
+- **Block User / Unblock User** - Block or unblock a phone number, phone JID or LID on version 2. After a timeout, check the blocklist before retrying.
 
 ### Newsletter Management
 

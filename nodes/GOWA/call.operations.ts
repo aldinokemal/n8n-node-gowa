@@ -2,7 +2,7 @@ import { INodeProperties, IRequestOptions, NodeOperationError } from 'n8n-workfl
 import { getDeviceIdHeader } from './app.operations';
 import { operationOptions, operationProperties } from './properties';
 import { OperationExecutor } from './types';
-import { getOperationCredentials, requestOperation } from './versioned-list';
+import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
 
 const mediaOperations = ['controlCallMedia', 'downloadCallRecording'];
 
@@ -18,6 +18,7 @@ const operations: INodeProperties[] = [1, 2].map((version) => ({
 		downloadCallRecording: ['Download Call Recording', 'Download a completed stereo WAV'],
 		getCallStatus: ['Get Call Status', 'Get the current or last ended voice or video call'],
 		hangupCall: ['Hang Up', 'End a call or cancel an outgoing call'],
+		listCallLogs: ['List Call Logs', 'List recorded incoming calls', 'List incoming calls recorded for the device, newest first'],
 		rejectCall: ['Reject Call', 'Reject an incoming call', 'Reject a call that is still ringing'],
 		startCall: ['Start Call', 'Start a voice call', 'Start a voice call. Use the browser dashboard for video calls.'],
 	}).filter(({ value }) => version === 2 || value === 'rejectCall'),
@@ -36,6 +37,14 @@ export const callProperties: INodeProperties[] = [
 		callId: {
 			displayName: 'Call ID', type: 'string', required: true, default: '',
 			description: 'Call ID from the webhook or the start or status response for this device',
+		},
+	}),
+	...operationProperties('call', ['listCallLogs'], {
+		callChatJid: {
+			displayOptions: { show: { '@version': [2] } },
+			displayName: 'Chat JID', type: 'string', default: '',
+			placeholder: '6289685028129@s.whatsapp.net',
+			description: 'Only return calls from this chat. Leave empty to return calls from every chat.',
 		},
 	}),
 	...operationProperties('call', ['startCall'], {
@@ -90,7 +99,7 @@ export const executeCallOperation: OperationExecutor = async function (operation
 		throw new NodeOperationError(this.getNode(), 'Voice controls require node version 2', { itemIndex });
 	}
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const base = String(credentials.hostUrl || 'http://localhost:3000').replace(/\/$/, '') + '/call';
+	const base = getBaseUrl(credentials) + '/call';
 	const headers = getDeviceIdHeader(this, itemIndex, credentials);
 	const param = (name: string) => this.getNodeParameter(name, itemIndex) as string;
 	const requestCall = async (options: IRequestOptions) => {
@@ -122,6 +131,10 @@ export const executeCallOperation: OperationExecutor = async function (operation
 			return post('/hangup', { call_id: param('callId') });
 		case 'getCallStatus':
 			return requestCall({ method: 'GET', url: base + '/status', headers, json: true });
+		case 'listCallLogs': {
+			const chat_jid = param('callChatJid');
+			return requestCall({ method: 'GET', url: base + '/logs', headers, qs: chat_jid ? { chat_jid } : {}, json: true });
+		}
 		case 'controlCallMedia': {
 			const action = param('mediaAction');
 			const call_id = param('callId');

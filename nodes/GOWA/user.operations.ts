@@ -5,7 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
-import { getOperationCredentials, requestOperation } from './versioned-list';
+import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties, versionedOperations } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
@@ -13,6 +13,7 @@ export const userOperations = versionedOperations(
 	'user',
 	'getUserInfo',
 	operationOptions({
+		blockUser: ['Block User', 'Block a user'],
 		changeAbout: ['Change About', 'Update the profile About text'],
 		changePushName: [
 			'Change Push Name',
@@ -25,6 +26,7 @@ export const userOperations = versionedOperations(
 			'Get Business Profile',
 			'Get business profile information',
 		],
+		getMyBlocklist: ['Get My Blocklist', 'Get my blocklist', 'Get the blocklist of the selected account'],
 		getMyContacts: ['Get My Contacts', 'Get my contacts', 'Get list of user contacts'],
 		getMyDetailedContacts: [
 			'Get My Detailed Contacts',
@@ -46,6 +48,7 @@ export const userOperations = versionedOperations(
 			'Subscribe to contact presence',
 			'Receive contact presence updates through GOWA webhooks. For continuous tracking, set WHATSAPP_PRESENCE_ON_CONNECT=available and WHATSAPP_PRESENCE_PULSE_ENABLED=false on the server. Keeping the device available suppresses phone push notifications.',
 		],
+		unblockUser: ['Unblock User', 'Unblock a user'],
 	}),
 );
 
@@ -115,6 +118,16 @@ export const userProperties: INodeProperties[] = [
 			description: 'Contact to subscribe to for online and offline updates',
 		},
 	}),
+	...operationProperties('user', ['blockUser', 'unblockUser'], {
+		blockPhone: {
+			displayName: 'Contact Phone or JID',
+			type: 'string',
+			required: true,
+			default: '',
+			displayOptions: { show: { '@version': [2] } },
+			description: 'International phone number, phone JID or contact LID',
+		},
+	}),
 ];
 
 export const executeUserOperation: OperationExecutor = async function (
@@ -123,7 +136,7 @@ export const executeUserOperation: OperationExecutor = async function (
 	itemIndex: number,
 ): Promise<any> {
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
+	const baseUrl = getBaseUrl(credentials);
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
 	const requestOptions: RequestOptions = {
@@ -135,19 +148,19 @@ export const executeUserOperation: OperationExecutor = async function (
 	switch (operation) {
 		case 'getUserInfo':
 			const userInfoPhone = this.getNodeParameter('userPhone', itemIndex, '') as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/info`;
+			requestOptions.url = `${baseUrl}/user/info`;
 			if (userInfoPhone) requestOptions.qs.phone = userInfoPhone;
 			break;
 
 		case 'getAvatar':
 			const avatarPhone = this.getNodeParameter('userPhone', itemIndex, '') as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/avatar`;
+			requestOptions.url = `${baseUrl}/user/avatar`;
 			if (avatarPhone) requestOptions.qs.phone = avatarPhone;
 			break;
 
 		case 'removeAvatar':
 			requestOptions.method = 'DELETE';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/avatar`;
+			requestOptions.url = `${baseUrl}/user/avatar`;
 			break;
 
 		case 'setAvatar':
@@ -164,7 +177,7 @@ export const executeUserOperation: OperationExecutor = async function (
 			};
 			const avatarResponse = await requestOperation.call(this, itemIndex, operation, {
 				method: 'POST' as IHttpRequestMethods,
-				url: `${baseUrl.replace(/\/$/, '')}/user/avatar`,
+				url: `${baseUrl}/user/avatar`,
 				headers: deviceIdHeader,
 				formData,
 				json: true,
@@ -172,24 +185,24 @@ export const executeUserOperation: OperationExecutor = async function (
 			return avatarResponse;
 
 		case 'getPrivacySettings':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/my/privacy`;
+			requestOptions.url = `${baseUrl}/user/my/privacy`;
 			break;
 
 		case 'checkContact':
 			const checkPhone = this.getNodeParameter('userPhone', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/check`;
+			requestOptions.url = `${baseUrl}/user/check`;
 			requestOptions.qs.phone = checkPhone;
 			break;
 
 		case 'getBusinessProfile':
 			const businessPhone = this.getNodeParameter('userPhone', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/business-profile`;
+			requestOptions.url = `${baseUrl}/user/business-profile`;
 			requestOptions.qs.phone = businessPhone;
 			break;
 
 		case 'changeAbout':
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/about`;
+			requestOptions.url = `${baseUrl}/user/about`;
 			requestOptions.body = { about: this.getNodeParameter('about', itemIndex) };
 			break;
 
@@ -197,7 +210,7 @@ export const executeUserOperation: OperationExecutor = async function (
 			const pushName = this.getNodeParameter('pushName', itemIndex) as string;
 			const pushNameResponse = await requestOperation.call(this, itemIndex, operation, {
 				method: 'POST' as IHttpRequestMethods,
-				url: `${baseUrl.replace(/\/$/, '')}/user/pushname`,
+				url: `${baseUrl}/user/pushname`,
 				headers: deviceIdHeader,
 				body: { push_name: pushName },
 				json: true,
@@ -205,27 +218,38 @@ export const executeUserOperation: OperationExecutor = async function (
 			return pushNameResponse;
 
 		case 'getMyGroups':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/my/groups`;
+			requestOptions.url = `${baseUrl}/user/my/groups`;
 			if (this.getNode().typeVersion >= 2 && this.getNodeParameter('includeParticipants', itemIndex, false) === true) {
 				requestOptions.qs.participants = true;
 			}
 			break;
 
 		case 'getMyNewsletters':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/my/newsletters`;
+			requestOptions.url = `${baseUrl}/user/my/newsletters`;
 			break;
 
 		case 'getMyContacts':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/my/contacts`;
+			requestOptions.url = `${baseUrl}/user/my/contacts`;
 			break;
 
 		case 'getMyDetailedContacts':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/my/contacts/detailed`;
+			requestOptions.url = `${baseUrl}/user/my/contacts/detailed`;
+			break;
+
+		case 'getMyBlocklist':
+			requestOptions.url = `${baseUrl}/user/my/blocklist`;
+			break;
+
+		case 'blockUser':
+		case 'unblockUser':
+			requestOptions.method = 'POST';
+			requestOptions.url = `${baseUrl}/user/${operation === 'blockUser' ? 'block' : 'unblock'}`;
+			requestOptions.body = { phone: this.getNodeParameter('blockPhone', itemIndex) };
 			break;
 
 		case 'subscribePresence':
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/user/presence/subscribe`;
+			requestOptions.url = `${baseUrl}/user/presence/subscribe`;
 			requestOptions.body = { phone: this.getNodeParameter('presencePhone', itemIndex) };
 			break;
 

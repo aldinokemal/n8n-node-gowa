@@ -6,6 +6,8 @@ export const v2Only = new Set([
 	'changeAbout', 'voteInPoll', 'setGroupMemberAddMode', 'setGroupJoinApproval', 'deleteChat',
 	'removeAvatar', 'createNewsletter', 'muteNewsletter', 'unmuteNewsletter',
 	'listLabels', 'createLabel', 'updateLabel', 'deleteLabel', 'muteChat',
+	'getMyBlocklist', 'blockUser', 'unblockUser', 'listCallLogs', 'getDeviceWebhook', 'updateDeviceWebhook',
+	'pinMessage', 'unpinMessage',
 ]);
 
 // Keep the selector and execution guard in agreement for saved v1 workflows.
