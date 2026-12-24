@@ -19,6 +19,8 @@ Existing version 1 workflows keep their resource and operation IDs. **Label Chat
 [Credentials](#credentials)  
 [Usage](#usage)
 
+Package 4.6.0 adds blocklist, message pin, call log and device webhook operations to node version 2. It also fixes **Set Avatar** uploads on both node versions.
+
 ## GOWA v10.7.0
 
 Use package 4.5.0 or later and node version 2. Check `GET /app/info` for
