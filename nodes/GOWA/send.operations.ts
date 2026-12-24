@@ -5,7 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
-import { getOperationCredentials, requestOperation } from './versioned-list';
+import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 import { blastOptions, blastProperties, executeBlastOperation } from './blast.operations';
@@ -732,8 +732,8 @@ async function handleFileUpload(this: IExecuteFunctions, endpoint: string, fileP
 	const fileBuffer = await this.helpers.getBinaryDataBuffer(itemIndex, binaryPropertyName);
 
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
-	const fullUrl = `${baseUrl.replace(/\/$/, '')}${endpoint}`;
+	const baseUrl = getBaseUrl(credentials);
+	const fullUrl = `${baseUrl}${endpoint}`;
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
 	const formData: any = {
@@ -799,8 +799,8 @@ async function handleStickerUpload(
 	const fileBuffer = await this.helpers.getBinaryDataBuffer(itemIndex, binaryPropertyName);
 
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
-	const fullUrl = `${baseUrl.replace(/\/$/, '')}/send/sticker`;
+	const baseUrl = getBaseUrl(credentials);
+	const fullUrl = `${baseUrl}/send/sticker`;
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
 	const formData: any = {
@@ -842,11 +842,11 @@ export const executeSendOperation: OperationExecutor = async function (
 		if (this.getNode().typeVersion < 2) throw new NodeOperationError(this.getNode(), 'Blast requires node version 2', { itemIndex });
 		const credentials = await this.getCredentials('goWhatsappApi', itemIndex);
 		const headers = getDeviceIdHeader(this, itemIndex, credentials);
-		return executeBlastOperation.call(this, operation, itemIndex, String(credentials.hostUrl || 'http://localhost:3000'),
+		return executeBlastOperation.call(this, operation, itemIndex, getBaseUrl(credentials),
 			operation === 'createBlast' ? sendHeaders(this, itemIndex, headers) : headers);
 	}
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
+	const baseUrl = getBaseUrl(credentials);
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
 	const requestOptions: RequestOptions = {
@@ -860,7 +860,7 @@ export const executeSendOperation: OperationExecutor = async function (
 		case 'listScheduledSends':
 			return requestOperation.call(this, itemIndex, operation, {
 				method: 'GET',
-				url: `${baseUrl.replace(/\/$/, '')}/send/schedules`,
+				url: `${baseUrl}/send/schedules`,
 				headers: deviceIdHeader,
 				qs: {
 					status: this.getNodeParameter('scheduleStatus', itemIndex, ''),
@@ -885,7 +885,7 @@ export const executeSendOperation: OperationExecutor = async function (
 			}[operation];
 			return requestOperation.call(this, itemIndex, operation, {
 				method: action ? 'POST' : 'GET',
-				url: `${baseUrl.replace(/\/$/, '')}/send/schedules/${scheduleId}${action}`,
+				url: `${baseUrl}/send/schedules/${scheduleId}${action}`,
 				headers: deviceIdHeader,
 				json: true,
 			});
@@ -921,7 +921,7 @@ export const executeSendOperation: OperationExecutor = async function (
 	switch (operation) {
 		case 'sendText': {
 			const message = this.getNodeParameter('message', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/message`;
+			requestOptions.url = `${baseUrl}/send/message`;
 			requestOptions.body.message = message;
 			const scheduledAt = this.getNodeParameter('scheduledAt', itemIndex, '');
 			if (scheduledAt) {
@@ -964,7 +964,7 @@ export const executeSendOperation: OperationExecutor = async function (
 			}
 			const layout = this.getNodeParameter('interactiveLayout', itemIndex);
 			const footer = this.getNodeParameter('interactiveFooter', itemIndex, '');
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/interactive`;
+			requestOptions.url = `${baseUrl}/send/interactive`;
 			requestOptions.body = {
 				phone: requestOptions.body.phone,
 				body: this.getNodeParameter('interactiveBody', itemIndex),
@@ -977,7 +977,7 @@ export const executeSendOperation: OperationExecutor = async function (
 		case 'sendLink':
 			const link = this.getNodeParameter('link', itemIndex) as string;
 			const linkCaption = this.getNodeParameter('caption', itemIndex, '') as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/link`;
+			requestOptions.url = `${baseUrl}/send/link`;
 			requestOptions.body.link = link;
 			if (this.getNode().typeVersion >= 2) {
 				const previewTitle = this.getNodeParameter('previewTitle', itemIndex, '');
@@ -995,13 +995,13 @@ export const executeSendOperation: OperationExecutor = async function (
 
 		case 'sendChatPresence':
 			const chatPresenceAction = this.getNodeParameter('chatPresenceAction', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/chat-presence`;
+			requestOptions.url = `${baseUrl}/send/chat-presence`;
 			requestOptions.body.action = chatPresenceAction;
 			break;
 
 		case 'sendPresence':
 			const presenceType = this.getNodeParameter('presenceType', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/presence`;
+			requestOptions.url = `${baseUrl}/send/presence`;
 			requestOptions.body.type = presenceType;
 			break;
 
@@ -1018,7 +1018,7 @@ export const executeSendOperation: OperationExecutor = async function (
 				}
 
 				const mediaUrl = this.getNodeParameter('mediaUrl', itemIndex) as string;
-				requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/${mediaType}`;
+				requestOptions.url = `${baseUrl}/send/${mediaType}`;
 				requestOptions.body[`${mediaType}_url`] = mediaUrl;
 
 				const caption = this.getNodeParameter('caption', itemIndex, '') as string;
@@ -1048,7 +1048,7 @@ export const executeSendOperation: OperationExecutor = async function (
 		case 'sendContact':
 			const contactName = this.getNodeParameter('contactName', itemIndex) as string;
 			const contactPhone = this.getNodeParameter('contactPhone', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/contact`;
+			requestOptions.url = `${baseUrl}/send/contact`;
 			requestOptions.body.contact_name = contactName;
 			requestOptions.body.contact_phone = contactPhone;
 			break;
@@ -1056,7 +1056,7 @@ export const executeSendOperation: OperationExecutor = async function (
 		case 'sendLocation':
 			const latitude = this.getNodeParameter('latitude', itemIndex) as string;
 			const longitude = this.getNodeParameter('longitude', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/location`;
+			requestOptions.url = `${baseUrl}/send/location`;
 			requestOptions.body.latitude = latitude;
 			requestOptions.body.longitude = longitude;
 			break;
@@ -1065,7 +1065,7 @@ export const executeSendOperation: OperationExecutor = async function (
 			const question = this.getNodeParameter('question', itemIndex) as string;
 			const options = this.getNodeParameter('options', itemIndex) as unknown as string;
 			const maxAnswer = this.getNodeParameter('maxAnswer', itemIndex) as number;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/poll`;
+			requestOptions.url = `${baseUrl}/send/poll`;
 			requestOptions.body.question = question;
 			requestOptions.body.options = options.split(',').map((option: string) => option.trim());
 			requestOptions.body.max_answer = maxAnswer;
@@ -1078,7 +1078,7 @@ export const executeSendOperation: OperationExecutor = async function (
 				return await handleStickerUpload.call(this, itemIndex);
 			} else {
 				const stickerUrl = this.getNodeParameter('stickerUrl', itemIndex) as string;
-				requestOptions.url = `${baseUrl.replace(/\/$/, '')}/send/sticker`;
+				requestOptions.url = `${baseUrl}/send/sticker`;
 				requestOptions.body.sticker_url = stickerUrl;
 
 				const stickerDuration = this.getNodeParameter('stickerDuration', itemIndex, 0) as number;

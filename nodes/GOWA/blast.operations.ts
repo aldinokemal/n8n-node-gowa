@@ -105,13 +105,12 @@ export const blastProperties: INodeProperties[] = [
 }));
 
 export async function executeBlastOperation(
-	this: IExecuteFunctions, operation: string, itemIndex: number, host: string, headers: Record<string, string>,
+	this: IExecuteFunctions, operation: string, itemIndex: number, base: string, headers: Record<string, string>,
 ) {
 	const fail = (message: string) => new NodeOperationError(this.getNode(), message, { itemIndex });
 	const param = (name: string) => this.getNodeParameter(name, itemIndex, '') as string;
 	const device = headers['X-Device-Id'];
 	if (!device) throw fail('Set a Device ID on the node or credential for Blast');
-	const base = host.replace(/\/$/, '');
 	const url = base + '/send/blasts';
 	const request = async (options: IRequestOptions) => {
 		try {

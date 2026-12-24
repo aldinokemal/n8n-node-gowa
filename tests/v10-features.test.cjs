@@ -97,7 +97,8 @@ test('device proxy operations use the v10 routes and are hidden on v1', async ()
 		.options.map(({ value }) => value);
 	assert.ok(['getDeviceProxy', 'setDeviceProxy', 'checkDeviceProxy'].every((op) => operations(2).includes(op)));
 	assert.ok(!operations(1).some((op) => op.endsWith('Proxy')));
-	assert.equal(operations(1).length, operations(2).length - 3);
+	assert.ok(!operations(1).some((op) => op.endsWith('Webhook')));
+	assert.equal(operations(1).length, operations(2).length - 5);
 });
 
 test('a scheduled v2 send carries the Idempotency-Key header', async () => {
@@ -273,6 +274,45 @@ test('version 2 account, group, poll and chat actions keep the selected device',
 	const poll = { resource: 'message', operation: 'voteInPoll', phoneOrGroupId: groupId, messageId: 'a' };
 	assert.deepEqual((await request(2, { ...poll, voteOptions: '[]' })).body.options, []);
 	await assert.rejects(request(2, { ...poll, voteOptions: '[false]' }), /Selected Options/);
+});
+
+test('blocking, pinning, call logs and device webhooks are available only on version 2', async () => {
+	const message = { resource: 'message', phoneOrGroupId: phone, messageId: 'A/B' };
+	const device = { resource: 'device', deviceId: 'desk +1' };
+	const webhookPath = '/devices/desk%20%2B1/webhook';
+	const update = { ...device, operation: 'updateDeviceWebhook' };
+	for (const [input, method, path, body] of [
+		[{ resource: 'user', operation: 'blockUser', blockPhone: phone }, 'POST', '/user/block', { phone }],
+		[{ resource: 'user', operation: 'unblockUser', blockPhone: phone }, 'POST', '/user/unblock', { phone }],
+		[{ ...message, operation: 'pinMessage' }, 'POST', '/message/A%2FB/pin', { phone, duration: 604800 }],
+		[{ ...message, operation: 'pinMessage', pinDuration: 86400 }, 'POST', '/message/A%2FB/pin', { phone, duration: 86400 }],
+		[{ ...message, operation: 'unpinMessage' }, 'POST', '/message/A%2FB/unpin', { phone }],
+		[{ ...device, operation: 'getDeviceWebhook' }, 'GET', webhookPath, {}],
+		[{ ...update, webhookChanges: { webhook_url: '', webhook_insecure_skip_verify: false } }, 'PATCH', webhookPath,
+			{ webhook_url: '', webhook_insecure_skip_verify: false }],
+		[{ ...update, webhookChanges: { webhook_headers: '{"X-Tenant":"42"}' } }, 'PATCH', webhookPath,
+			{ webhook_headers: { 'X-Tenant': '42' } }],
+		[{ ...update, webhookChanges: { webhook_headers: {} } }, 'PATCH', webhookPath, { webhook_headers: {} }],
+	]) {
+		const sent = await request(2, { ...input, deviceIdOverride: 'desk' });
+		assert.deepEqual([sent.method, sent.url, sent.body], [method, host + path, body]);
+		if (input.resource !== 'device') assert.equal(sent.headers['X-Device-Id'], 'desk');
+	}
+	for (const [resource, operation] of [
+		['user', 'getMyBlocklist'], ['user', 'blockUser'], ['user', 'unblockUser'], ['call', 'listCallLogs'],
+		['message', 'pinMessage'], ['message', 'unpinMessage'], ['device', 'getDeviceWebhook'], ['device', 'updateDeviceWebhook'],
+	]) {
+		const visible = (typeVersion) => node.description.properties.find((prop) =>
+			prop.name === 'operation' && NodeHelpers.displayParameter({ resource }, prop, { typeVersion }, node.description))
+			.options.some(({ value }) => value === operation);
+		assert.deepEqual([visible(1), visible(2)], [false, true], operation);
+		await assert.rejects(request(1, { resource, operation }), /version 2/);
+	}
+	await assert.rejects(request(2, update), /at least one webhook field/);
+	await assert.rejects(request(2, { ...update, webhookChanges: { webhook_headers: '{' } }), /valid JSON/);
+	for (const webhook_headers of ['null', '[]', '"a"']) {
+		await assert.rejects(request(2, { ...update, webhookChanges: { webhook_headers } }), /JSON object/);
+	}
 });
 
 test('avatar removal and channel management are available only on version 2', async () => {

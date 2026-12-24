@@ -5,7 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
-import { getOperationCredentials, requestOperation } from './versioned-list';
+import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
 
 export const appOperations: INodeProperties[] = [
 	{
@@ -127,7 +127,7 @@ export const executeAppOperation: OperationExecutor = async function (
 	itemIndex: number,
 ): Promise<any> {
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
+	const baseUrl = getBaseUrl(credentials);
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
 	const requestOptions: RequestOptions = {
@@ -140,16 +140,15 @@ export const executeAppOperation: OperationExecutor = async function (
 	// GOWA v10 keeps device lifecycle under /devices/{device_id}; v1 keeps the v9 /app routes.
 	const lifecycle = DEVICE_ROUTES[operation];
 	if (this.getNode().typeVersion >= 2 && lifecycle) {
-		const root = baseUrl.replace(/\/$/, '');
 		if (operation === 'getDeviceInfo') {
-			requestOptions.url = `${root}/devices`;
+			requestOptions.url = `${baseUrl}/devices`;
 		} else {
 			const deviceId = deviceIdHeader['X-Device-Id'];
 			if (!deviceId) {
 				throw new NodeOperationError(this.getNode(), 'Set a Device ID on the node or the credential for this operation', { itemIndex });
 			}
 			requestOptions.method = lifecycle.method;
-			requestOptions.url = `${root}/devices/${deviceId}/${lifecycle.path}`;
+			requestOptions.url = `${baseUrl}/devices/${deviceId}/${lifecycle.path}`;
 			if (operation === 'loginWithCode') {
 				requestOptions.body.phone = this.getNodeParameter('phone', itemIndex) as string;
 			}
@@ -159,7 +158,7 @@ export const executeAppOperation: OperationExecutor = async function (
 
 	switch (operation) {
 		case 'getDeviceInfo':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/app/devices`;
+			requestOptions.url = `${baseUrl}/app/devices`;
 			break;
 		case 'getMediaByPath':
 			const mediaPath = this.getNodeParameter('mediaPath', itemIndex) as string;
@@ -171,24 +170,24 @@ export const executeAppOperation: OperationExecutor = async function (
 			if (!cleanPath.startsWith('statics/')) {
 				throw new NodeOperationError(this.getNode(), 'Media path must start with "statics/"');
 			}
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/${cleanPath}`;
+			requestOptions.url = `${baseUrl}/${cleanPath}`;
 			break;
 		case 'reconnect':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/app/reconnect`;
+			requestOptions.url = `${baseUrl}/app/reconnect`;
 			break;
 		case 'login':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/app/login`;
+			requestOptions.url = `${baseUrl}/app/login`;
 			break;
 		case 'loginWithCode':
 			const phone = this.getNodeParameter('phone', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/app/login-with-code`;
+			requestOptions.url = `${baseUrl}/app/login-with-code`;
 			requestOptions.qs.phone = phone;
 			break;
 		case 'logout':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/app/logout`;
+			requestOptions.url = `${baseUrl}/app/logout`;
 			break;
 		case 'getStatus':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/app/status`;
+			requestOptions.url = `${baseUrl}/app/status`;
 			break;
 		default:
 			throw new NodeOperationError(this.getNode(), `Unknown app operation: ${operation}`);

@@ -5,7 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
-import { getOperationCredentials, requestOperation } from './versioned-list';
+import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
 import { operationProperties, versionedOperations } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
@@ -338,7 +338,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 	itemIndex: number,
 ): Promise<any> {
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
+	const baseUrl = getBaseUrl(credentials);
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 
 	const requestOptions: RequestOptions = {
@@ -351,7 +351,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'createGroup':
 			const groupTitle = this.getNodeParameter('groupTitle', itemIndex) as string;
 			const groupParticipants = this.getNodeParameter('groupParticipants', itemIndex, '') as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group`;
+			requestOptions.url = `${baseUrl}/group`;
 			requestOptions.body.title = groupTitle;
 			if (groupParticipants) {
 				requestOptions.body.participants = groupParticipants.split(',').map(p => p.trim());
@@ -361,7 +361,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'addParticipant':
 			const addGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const addParticipantPhone = this.getNodeParameter('participantPhone', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participants`;
+			requestOptions.url = `${baseUrl}/group/participants`;
 			requestOptions.body.group_id = addGroupId;
 			requestOptions.body.participants = addParticipantPhone.split(',').map(p => p.trim());
 			break;
@@ -369,7 +369,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'removeParticipant':
 			const removeGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const removeParticipantPhone = this.getNodeParameter('participantPhone', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participants/remove`;
+			requestOptions.url = `${baseUrl}/group/participants/remove`;
 			requestOptions.body.group_id = removeGroupId;
 			requestOptions.body.participants = removeParticipantPhone.split(',').map(p => p.trim());
 			break;
@@ -377,7 +377,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'promoteParticipant':
 			const promoteGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const promoteParticipantPhone = this.getNodeParameter('participantPhone', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participants/promote`;
+			requestOptions.url = `${baseUrl}/group/participants/promote`;
 			requestOptions.body.group_id = promoteGroupId;
 			requestOptions.body.participants = promoteParticipantPhone.split(',').map(p => p.trim());
 			break;
@@ -385,34 +385,34 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'demoteParticipant':
 			const demoteGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const demoteParticipantPhone = this.getNodeParameter('participantPhone', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participants/demote`;
+			requestOptions.url = `${baseUrl}/group/participants/demote`;
 			requestOptions.body.group_id = demoteGroupId;
 			requestOptions.body.participants = demoteParticipantPhone.split(',').map(p => p.trim());
 			break;
 
 		case 'leaveGroup':
 			const leaveGroupId = this.getNodeParameter('groupId', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/leave`;
+			requestOptions.url = `${baseUrl}/group/leave`;
 			requestOptions.body.group_id = leaveGroupId;
 			break;
 
 		case 'joinGroupWithLink':
 			const groupLink = this.getNodeParameter('groupLink', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/join-with-link`;
+			requestOptions.url = `${baseUrl}/group/join-with-link`;
 			requestOptions.body.link = groupLink;
 			break;
 
 		case 'getGroupInfo':
 			const infoGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			requestOptions.method = 'GET' as IHttpRequestMethods;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/info?group_id=${encodeURIComponent(infoGroupId)}`;
+			requestOptions.url = `${baseUrl}/group/info?group_id=${encodeURIComponent(infoGroupId)}`;
 			delete requestOptions.body;
 			break;
 
 		case 'getGroupInfoFromLink':
 			const infoGroupLink = this.getNodeParameter('groupLink', itemIndex) as string;
 			requestOptions.method = 'GET' as IHttpRequestMethods;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/info-from-link?link=${encodeURIComponent(infoGroupLink)}`;
+			requestOptions.url = `${baseUrl}/group/info-from-link?link=${encodeURIComponent(infoGroupLink)}`;
 			delete requestOptions.body;
 			break;
 
@@ -421,7 +421,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 			const groupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const path = operation === 'getGroupParticipants' ? '/group/participants' : '/group/participant-requests';
 			requestOptions.method = 'GET';
-			requestOptions.url = baseUrl.replace(/\/$/, '') + path;
+			requestOptions.url = baseUrl + path;
 			if (this.getNode().typeVersion === 1) {
 				requestOptions.url += `?group_id=${encodeURIComponent(groupId)}`;
 			} else {
@@ -435,21 +435,21 @@ export const executeGroupOperation: OperationExecutor = async function (
 			const inviteLinkGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const resetInviteLink = this.getNodeParameter('resetInviteLink', itemIndex, false) as boolean;
 			requestOptions.method = 'GET' as IHttpRequestMethods;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/invite-link?group_id=${encodeURIComponent(inviteLinkGroupId)}&reset=${resetInviteLink}`;
+			requestOptions.url = `${baseUrl}/group/invite-link?group_id=${encodeURIComponent(inviteLinkGroupId)}&reset=${resetInviteLink}`;
 			delete requestOptions.body;
 			break;
 
 		case 'exportGroupParticipants':
 			const exportGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			requestOptions.method = 'GET' as IHttpRequestMethods;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participants/export?group_id=${encodeURIComponent(exportGroupId)}`;
+			requestOptions.url = `${baseUrl}/group/participants/export?group_id=${encodeURIComponent(exportGroupId)}`;
 			delete requestOptions.body;
 			break;
 
 		case 'approveParticipantRequest':
 			const approveGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const approveParticipants = this.getNodeParameter('participants', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participant-requests/approve`;
+			requestOptions.url = `${baseUrl}/group/participant-requests/approve`;
 			requestOptions.body.group_id = approveGroupId;
 			requestOptions.body.participants = approveParticipants.split(',').map(p => p.trim());
 			break;
@@ -457,7 +457,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'rejectParticipantRequest':
 			const rejectGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const rejectParticipants = this.getNodeParameter('participants', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/participant-requests/reject`;
+			requestOptions.url = `${baseUrl}/group/participant-requests/reject`;
 			requestOptions.body.group_id = rejectGroupId;
 			requestOptions.body.participants = rejectParticipants.split(',').map(p => p.trim());
 			break;
@@ -465,7 +465,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'setGroupName':
 			const nameGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const newGroupName = this.getNodeParameter('groupName', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/name`;
+			requestOptions.url = `${baseUrl}/group/name`;
 			requestOptions.body.group_id = nameGroupId;
 			requestOptions.body.name = newGroupName;
 			break;
@@ -473,19 +473,19 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'setGroupLocked':
 			const lockedGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const locked = this.getNodeParameter('locked', itemIndex) as boolean;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/locked`;
+			requestOptions.url = `${baseUrl}/group/locked`;
 			requestOptions.body.group_id = lockedGroupId;
 			requestOptions.body.locked = locked;
 			break;
 
 		case 'setGroupJoinApproval':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/join-approval`;
+			requestOptions.url = `${baseUrl}/group/join-approval`;
 			requestOptions.body.group_id = this.getNodeParameter('groupId', itemIndex);
 			requestOptions.body.join_approval = this.getNodeParameter('joinApproval', itemIndex);
 			break;
 
 		case 'setGroupMemberAddMode':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/member-add-mode`;
+			requestOptions.url = `${baseUrl}/group/member-add-mode`;
 			requestOptions.body.group_id = this.getNodeParameter('groupId', itemIndex);
 			requestOptions.body.member_add_mode = this.getNodeParameter('memberAddMode', itemIndex);
 			break;
@@ -493,7 +493,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'setGroupAnnounce':
 			const announceGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const announce = this.getNodeParameter('announce', itemIndex) as boolean;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/announce`;
+			requestOptions.url = `${baseUrl}/group/announce`;
 			requestOptions.body.group_id = announceGroupId;
 			requestOptions.body.announce = announce;
 			break;
@@ -501,7 +501,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'setGroupTopic':
 			const topicGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const topic = this.getNodeParameter('topic', itemIndex, '') as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/group/topic`;
+			requestOptions.url = `${baseUrl}/group/topic`;
 			requestOptions.body.group_id = topicGroupId;
 			requestOptions.body.topic = topic;
 			break;
@@ -509,7 +509,7 @@ export const executeGroupOperation: OperationExecutor = async function (
 		case 'setGroupPhoto':
 			const photoGroupId = this.getNodeParameter('groupId', itemIndex) as string;
 			const groupPhotoFile = this.getNodeParameter('groupPhotoFile', itemIndex, '') as string;
-			const fullUrl = `${baseUrl.replace(/\/$/, '')}/group/photo`;
+			const fullUrl = `${baseUrl}/group/photo`;
 
 			const formData: any = {
 				group_id: photoGroupId,

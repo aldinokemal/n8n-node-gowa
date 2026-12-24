@@ -6,10 +6,11 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
-import { getOperationCredentials, requestOperation } from './versioned-list';
-import { operationProperties } from './properties';
+import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
+import { operationProperties, v2Only } from './properties';
 
 const proxyOperations = ['checkDeviceProxy', 'getDeviceProxy', 'setDeviceProxy'];
+const webhookOperations = ['getDeviceWebhook', 'updateDeviceWebhook'];
 
 const deviceOperation: INodeProperties = {
 	displayName: 'Operation',
@@ -53,6 +54,12 @@ const deviceOperation: INodeProperties = {
 			action: 'Get device connection status',
 		},
 		{
+			name: 'Get Device Webhook',
+			value: 'getDeviceWebhook',
+			description: 'Get the webhook settings of a specific device',
+			action: 'Get device webhook',
+		},
+		{
 			name: 'List Devices',
 			value: 'listDevices',
 			description: 'Returns all registered devices with their connection status',
@@ -94,17 +101,23 @@ const deviceOperation: INodeProperties = {
 			description: 'Set or clear the proxy for a specific device',
 			action: 'Set device proxy',
 		},
+		{
+			name: 'Update Device Webhook',
+			value: 'updateDeviceWebhook',
+			description: 'Change or clear the webhook settings of a specific device',
+			action: 'Update device webhook',
+		},
 	],
 	default: 'listDevices',
 };
 
-// Proxy routes exist from GOWA v10, so version 1 nodes keep the v9 operation list.
+// Proxy and webhook operations target GOWA v10, so version 1 nodes keep the v9 operation list.
 export const deviceOperations: INodeProperties[] = [
 	{
 		...deviceOperation,
 		displayOptions: { show: { resource: ['device'], '@version': [1] } },
 		options: (deviceOperation.options as INodePropertyOptions[])
-			.filter(({ value }) => !proxyOperations.includes(value as string)),
+			.filter(({ value }) => !proxyOperations.includes(value as string) && !v2Only.has(value as string)),
 	},
 	{ ...deviceOperation, displayOptions: { show: { resource: ['device'], '@version': [2] } } },
 ];
@@ -118,7 +131,7 @@ export const deviceProperties: INodeProperties[] = [
 		displayOptions: {
 			show: {
 				resource: ['device'],
-				operation: ['getDevice', 'removeDevice', 'loginDevice', 'loginDeviceWithCode', 'logoutDevice', 'reconnectDevice', 'getDeviceStatus', ...proxyOperations],
+				operation: ['getDevice', 'removeDevice', 'loginDevice', 'loginDeviceWithCode', 'logoutDevice', 'reconnectDevice', 'getDeviceStatus', ...proxyOperations, ...webhookOperations],
 			},
 		},
 		default: '',
@@ -182,6 +195,57 @@ export const deviceProperties: INodeProperties[] = [
 			description: 'Proxy to test instead of the device\'s current one. Leave empty to check the device\'s current proxy.',
 		},
 	}),
+	...operationProperties('device', ['updateDeviceWebhook'], {
+		webhookChanges: {
+			displayName: 'Update Fields',
+			type: 'collection',
+			placeholder: 'Add Field',
+			default: {},
+			displayOptions: { show: { '@version': [2] } },
+			description: 'Fields you leave out keep their current values. Changing the URL clears the secret and headers unless you add them again.',
+			options: [
+				{
+					displayName: 'Events',
+					name: 'webhook_events',
+					type: 'string',
+					default: '',
+					placeholder: 'message,message.ack',
+					description: 'Comma-separated events to deliver. Leave empty to use the global event filter.',
+				},
+				{
+					displayName: 'Headers',
+					name: 'webhook_headers',
+					type: 'json',
+					default: '{}',
+					placeholder: '{"Authorization": "Bearer token"}',
+					description: 'JSON object of extra headers for this device\'s webhook URLs. Use {} to clear them.',
+				},
+				{
+					displayName: 'Secret',
+					name: 'webhook_secret',
+					type: 'string',
+					typeOptions: { password: true },
+					default: '',
+					description: 'Secret used to sign payloads. Leave empty to clear it.',
+				},
+				{
+					displayName: 'Skip TLS Verification',
+					name: 'webhook_insecure_skip_verify',
+					type: 'boolean',
+					default: false,
+					description: 'Whether to skip TLS certificate verification for this device\'s webhook',
+				},
+				{
+					displayName: 'URL',
+					name: 'webhook_url',
+					type: 'string',
+					default: '',
+					placeholder: 'https://example.com/webhook',
+					description: 'One or more HTTP or HTTPS URLs separated by commas. Leave empty to return to the global webhook.',
+				},
+			],
+		},
+	}),
 ];
 
 export const executeDeviceOperation: OperationExecutor = async function (
@@ -190,7 +254,7 @@ export const executeDeviceOperation: OperationExecutor = async function (
 	itemIndex: number,
 ): Promise<any> {
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = credentials.hostUrl as string || 'http://localhost:3000';
+	const baseUrl = getBaseUrl(credentials);
 
 	const requestOptions: RequestOptions = {
 		method: 'GET' as IHttpRequestMethods,
@@ -201,13 +265,13 @@ export const executeDeviceOperation: OperationExecutor = async function (
 
 	switch (operation) {
 		case 'listDevices':
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices`;
+			requestOptions.url = `${baseUrl}/devices`;
 			break;
 
 		case 'addDevice':
 			const customDeviceId = this.getNodeParameter('customDeviceId', itemIndex, '') as string;
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices`;
+			requestOptions.url = `${baseUrl}/devices`;
 			if (customDeviceId) {
 				requestOptions.body.device_id = customDeviceId;
 			}
@@ -219,25 +283,25 @@ export const executeDeviceOperation: OperationExecutor = async function (
 
 		case 'getDevice':
 			const getDeviceId = this.getNodeParameter('deviceId', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${encodeURIComponent(getDeviceId)}`;
+			requestOptions.url = `${baseUrl}/devices/${encodeURIComponent(getDeviceId)}`;
 			break;
 
 		case 'removeDevice':
 			const removeDeviceId = this.getNodeParameter('deviceId', itemIndex) as string;
 			requestOptions.method = 'DELETE';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${encodeURIComponent(removeDeviceId)}`;
+			requestOptions.url = `${baseUrl}/devices/${encodeURIComponent(removeDeviceId)}`;
 			break;
 
 		case 'loginDevice':
 			const loginDeviceId = this.getNodeParameter('deviceId', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${encodeURIComponent(loginDeviceId)}/login`;
+			requestOptions.url = `${baseUrl}/devices/${encodeURIComponent(loginDeviceId)}/login`;
 			break;
 
 		case 'loginDeviceWithCode':
 			const loginCodeDeviceId = this.getNodeParameter('deviceId', itemIndex) as string;
 			const phone = this.getNodeParameter('phone', itemIndex) as string;
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${encodeURIComponent(loginCodeDeviceId)}/login/code`;
+			requestOptions.url = `${baseUrl}/devices/${encodeURIComponent(loginCodeDeviceId)}/login/code`;
 			if (this.getNode().typeVersion >= 2) {
 				requestOptions.body.phone = phone;
 			} else {
@@ -248,25 +312,25 @@ export const executeDeviceOperation: OperationExecutor = async function (
 		case 'logoutDevice':
 			const logoutDeviceId = this.getNodeParameter('deviceId', itemIndex) as string;
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${encodeURIComponent(logoutDeviceId)}/logout`;
+			requestOptions.url = `${baseUrl}/devices/${encodeURIComponent(logoutDeviceId)}/logout`;
 			break;
 
 		case 'reconnectDevice':
 			const reconnectDeviceId = this.getNodeParameter('deviceId', itemIndex) as string;
 			requestOptions.method = 'POST';
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${encodeURIComponent(reconnectDeviceId)}/reconnect`;
+			requestOptions.url = `${baseUrl}/devices/${encodeURIComponent(reconnectDeviceId)}/reconnect`;
 			break;
 
 		case 'getDeviceStatus':
 			const statusDeviceId = this.getNodeParameter('deviceId', itemIndex) as string;
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${encodeURIComponent(statusDeviceId)}/status`;
+			requestOptions.url = `${baseUrl}/devices/${encodeURIComponent(statusDeviceId)}/status`;
 			break;
 
 		case 'getDeviceProxy':
 		case 'setDeviceProxy':
 		case 'checkDeviceProxy': {
 			const proxyDeviceId = encodeURIComponent(this.getNodeParameter('deviceId', itemIndex) as string);
-			requestOptions.url = `${baseUrl.replace(/\/$/, '')}/devices/${proxyDeviceId}/proxy`;
+			requestOptions.url = `${baseUrl}/devices/${proxyDeviceId}/proxy`;
 			const proxyUrl = this.getNodeParameter('proxyUrl', itemIndex, '') as string;
 			if (operation === 'setDeviceProxy') {
 				requestOptions.method = 'PUT';
@@ -278,6 +342,32 @@ export const executeDeviceOperation: OperationExecutor = async function (
 				if (proxyUrl) {
 					requestOptions.body = { proxy_url: proxyUrl };
 				}
+			}
+			break;
+		}
+
+		case 'getDeviceWebhook':
+		case 'updateDeviceWebhook': {
+			const webhookDeviceId = encodeURIComponent(this.getNodeParameter('deviceId', itemIndex) as string);
+			requestOptions.url = `${baseUrl}/devices/${webhookDeviceId}/webhook`;
+			if (operation === 'updateDeviceWebhook') {
+				const changes = { ...this.getNodeParameter('webhookChanges', itemIndex, {}) as Record<string, unknown> };
+				if (Object.keys(changes).length === 0) {
+					throw new NodeOperationError(this.getNode(), 'Choose at least one webhook field to update', { itemIndex });
+				}
+				if (typeof changes.webhook_headers === 'string') {
+					try {
+						changes.webhook_headers = JSON.parse(changes.webhook_headers);
+					} catch {
+						throw new NodeOperationError(this.getNode(), 'Headers must be valid JSON', { itemIndex });
+					}
+				}
+				const headers = changes.webhook_headers;
+				if (headers !== undefined && (typeof headers !== 'object' || headers === null || Array.isArray(headers))) {
+					throw new NodeOperationError(this.getNode(), 'Headers must be a JSON object', { itemIndex });
+				}
+				requestOptions.method = 'PATCH';
+				requestOptions.body = changes;
 			}
 			break;
 		}

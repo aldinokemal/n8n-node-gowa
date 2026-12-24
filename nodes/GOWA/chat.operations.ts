@@ -5,7 +5,7 @@ import {
 	NodeOperationError,
 } from 'n8n-workflow';
 import { OperationExecutor, RequestOptions } from './types';
-import { getOperationCredentials, requestOperation } from './versioned-list';
+import { getBaseUrl, getOperationCredentials, requestOperation } from './versioned-list';
 import { operationOptions, operationProperties, versionedOperations } from './properties';
 import { getDeviceIdHeader } from './app.operations';
 
@@ -400,7 +400,7 @@ export const executeChatOperation: OperationExecutor = async function (
 	itemIndex: number,
 ): Promise<any> {
 	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = (credentials.hostUrl as string || 'http://localhost:3000').replace(/\/$/, '');
+	const baseUrl = getBaseUrl(credentials);
 	const legacy = this.getNode().typeVersion === 1;
 	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
 

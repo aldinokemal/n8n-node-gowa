@@ -24,7 +24,7 @@ parameters, v9 defaults and output shape. Version 2 uses the operation map in
 [list-properties.ts](nodes/GOWA/list-properties.ts). Keep UI visibility and
 execution tied to the same operations.
 
-Version 2 reads complete lists (devices, groups, members, contacts, followed
+Version 2 reads complete lists (devices, groups, members, contacts, blocklist, followed
 channels, live updates, labels) whole by default (Page Size 0) and other lists
 one page of 25. **Ambil Semua Halaman** collects the remaining pages from the
 configured position, using the same input item's credentials, device and filters. [pagination.ts](nodes/GOWA/pagination.ts)
@@ -50,7 +50,8 @@ Use the raw Device ID in workflows. `getDeviceIdHeader` encodes it once on v2, i
 
 The v2 operation list in `properties.ts` guards profile About, avatar removal,
 channel creation and muting, poll votes, group membership settings, chat
-deletion, label management and chat muting at execution and in the selector.
+deletion, label management, chat muting, blocking, message pinning, call logs
+and device webhooks at execution and in the selector.
 Preserve an explicit `false` for join approval and require an explicit array
 for votes. An empty array withdraws the vote.
 

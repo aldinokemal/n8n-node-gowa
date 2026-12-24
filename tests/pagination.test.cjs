@@ -36,7 +36,7 @@ async function run(typeVersion, inputs, send, continueOnFail = false, credential
 }
 
 const completeLists = new Set(['getDeviceInfo', 'listDevices', 'getMyGroups', 'getMyNewsletters', 'getMyContacts',
-	'getMyDetailedContacts', 'getGroupParticipants', 'getParticipantRequests', 'listNewsletterLiveUpdates', 'listLabels']);
+	'getMyDetailedContacts', 'getGroupParticipants', 'getParticipantRequests', 'listNewsletterLiveUpdates', 'listLabels', 'getMyBlocklist']);
 const lists = [
 	['app', 'getDeviceInfo', '/devices'],
 	['device', 'listDevices', '/devices'],
@@ -44,6 +44,8 @@ const lists = [
 	['user', 'getMyNewsletters', '/user/my/newsletters'],
 	['user', 'getMyContacts', '/user/my/contacts'],
 	['user', 'getMyDetailedContacts', '/user/my/contacts/detailed'],
+	['user', 'getMyBlocklist', '/user/my/blocklist'],
+	['call', 'listCallLogs', '/call/logs'],
 	['group', 'getGroupParticipants', '/group/participants', { groupId: '123@g.us' }],
 	['group', 'getParticipantRequests', '/group/participant-requests', { groupId: '123@g.us' }],
 	['chat', 'listChats', '/chats'],
@@ -137,6 +139,20 @@ test('Get My Groups includes participants only when enabled on v2 and keeps them
 		return offsetPage(i === 0 ? [] : rows, qs);
 	});
 	assert.deepEqual(output[1].results.data, rows);
+});
+
+test('call log pages keep the chat filter', async () => {
+	const call = { resource: 'call', operation: 'listCallLogs', returnAll: true };
+	const filters = [];
+	const send = (request) => {
+		filters.push(request.qs.chat_jid);
+		return offsetPage(records, request.qs);
+	};
+	const [output] = await run(2, [{ ...call, callChatJid: '123@g.us' }], send);
+	assert.equal(output.results.data.length, records.length);
+	assert.deepEqual(filters, Array(3).fill('123@g.us'));
+	await run(2, [{ ...call, returnAll: false }], send);
+	assert.equal(filters.at(-1), undefined);
 });
 
 test('v2 label pages and filtered chats keep the input device and filter on each request', async () => {

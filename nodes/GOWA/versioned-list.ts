@@ -1,15 +1,17 @@
-import { IExecuteFunctions, IRequestOptions, NodeOperationError } from 'n8n-workflow';
+import { ICredentialDataDecryptedObject, IExecuteFunctions, IRequestOptions, NodeOperationError } from 'n8n-workflow';
 
 import { requestList, type ListMode } from './pagination';
 
 export const listOperations = {
 	app: { getDeviceInfo: 'offset' },
+	call: { listCallLogs: 'offset' },
 	device: { listDevices: 'offset' },
 	user: {
 		getMyGroups: 'offset',
 		getMyNewsletters: 'offset',
 		getMyContacts: 'offset',
 		getMyDetailedContacts: 'offset',
+		getMyBlocklist: 'offset',
 	},
 	group: { getGroupParticipants: 'offset', getParticipantRequests: 'offset' },
 	chat: { listChats: 'offset', getChatMessages: 'offset', listLabels: 'offset' },
@@ -23,7 +25,7 @@ export const listOperations = {
 } as const;
 
 const modes = new Map<string, ListMode>(Object.values(listOperations).flatMap(Object.entries));
-const paged = new Set(['listChats', 'getChatMessages', 'listScheduledSends', 'listBlasts', 'listBlastRecipients']);
+const paged = new Set(['listCallLogs', 'listChats', 'getChatMessages', 'listScheduledSends', 'listBlasts', 'listBlastRecipients']);
 
 export function pageMaximum(operation: string): number {
 	if (operation === 'listBlasts' || operation === 'listBlastRecipients') return 1000;
@@ -49,6 +51,10 @@ export function pageSizeParameter(operation: string): string {
 // Resolve the host, device and authentication against the same input item.
 export function getOperationCredentials(this: IExecuteFunctions, itemIndex: number) {
 	return this.getCredentials('goWhatsappApi', this.getNode().typeVersion >= 2 ? itemIndex : undefined);
+}
+
+export function getBaseUrl(credentials: ICredentialDataDecryptedObject): string {
+	return String(credentials.hostUrl || 'http://localhost:3000').replace(/\/$/, '');
 }
 
 export async function requestOperation(
