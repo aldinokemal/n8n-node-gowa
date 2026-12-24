@@ -135,7 +135,7 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 - **Reconnect Device** - Reconnect a specific device to WhatsApp
 - **Get Device Status** - Check a device's connection. On supporting servers, `results.is_business` is true for a logged-in account with a Business platform or business name. False can also mean the metadata is unavailable.
 - **Get Device Proxy / Set Device Proxy / Check Device Proxy** - (Node version 2, GOWA v10) Read, set, or test a device's own proxy. **Add Device** also accepts an optional **Proxy URL** on version 2. An empty **Proxy URL** in **Set Device Proxy** returns the device to the server's `WHATSAPP_PROXY`; in **Check Device Proxy** it tests the device's current proxy. GOWA masks proxy credentials in its responses.
-- **Get Device Webhook / Update Device Webhook** - Read or change a device's own webhook on version 2. Only the fields you add under **Update Fields** change. Changing the URL clears the secret and headers unless you add them again. An empty **URL** returns the device to the global webhook. Responses report only whether a secret or headers are set.
+- **Get Device Webhook / Update Device Webhook** - Read or change a device's own webhook on version 2. Only the fields you add under **Update Fields** change. Changing the URL clears the secret and headers unless you add them again. An empty **URL** returns the device to the global webhook. Responses report only whether a secret or headers are set. n8n saves typed values in the workflow and its exports, so supply the secret and credential headers through expressions and protect the execution data.
 
 ### Send Messages
 

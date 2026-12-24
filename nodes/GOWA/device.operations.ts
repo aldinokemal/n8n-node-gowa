@@ -148,7 +148,7 @@ export const deviceProperties: INodeProperties[] = [
 					type: 'json',
 					default: '{}',
 					placeholder: '{"Authorization": "Bearer token"}',
-					description: 'JSON object of extra headers for this device\'s webhook URLs. Use {} to clear them.',
+					description: 'JSON object of extra headers for this device\'s webhook URLs. Use {} to clear them. Exported workflows include typed values, so use an expression for credentials.',
 				},
 				{
 					displayName: 'Secret',
@@ -156,7 +156,7 @@ export const deviceProperties: INodeProperties[] = [
 					type: 'string',
 					typeOptions: { password: true },
 					default: '',
-					description: 'Secret used to sign payloads. Leave empty to clear it.',
+					description: 'Secret used to sign payloads. Leave empty to clear it. Exported workflows include a typed value, so use an expression.',
 				},
 				{
 					displayName: 'Skip TLS Verification',
