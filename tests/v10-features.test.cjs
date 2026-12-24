@@ -315,6 +315,23 @@ test('blocking, pinning, call logs and device webhooks are available only on ver
 	}
 });
 
+test('Set Avatar uploads the image bytes on both versions', async () => {
+	for (const version of [1, 2]) {
+		const sent = await request(version, { resource: 'user', operation: 'setAvatar' });
+		assert.deepEqual([sent.method, sent.url], ['POST', host + '/user/avatar']);
+		assert.deepEqual(sent.formData.avatar, { value: Buffer.from('jpg'), options: { filename: 'a.jpg', contentType: 'image/jpeg' } });
+	}
+});
+
+test('every message action encodes the message ID in the path', async () => {
+	const field = node.description.properties.find((prop) => prop.name === 'operation' &&
+		NodeHelpers.displayParameter({ resource: 'message' }, prop, { typeVersion: 2 }, node.description));
+	for (const { value: operation } of field.options) {
+		const sent = await request(2, { resource: 'message', operation, phoneOrGroupId: phone, messageId: 'A?/#', newMessage: 'new', voteOptions: '[]' });
+		assert.ok(sent.url.startsWith(host + '/message/A%3F%2F%23/'), operation);
+	}
+});
+
 test('avatar removal and channel management are available only on version 2', async () => {
 	const newsletterId = '120363024512399999@newsletter';
 	const create = { resource: 'newsletter', operation: 'createNewsletter', newsletterName: 'Updates' };
