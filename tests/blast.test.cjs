@@ -1,7 +1,11 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Expression, NodeHelpers } = require('n8n-workflow');
+const { Tournament } = require('@n8n/tournament');
 const { Gowa } = require('../dist/nodes/GOWA/Gowa.node.js');
+
+// n8n registers this at startup. n8n-workflow no longer bundles it.
+Expression.registerLegacyEvaluator(Tournament);
 
 const node = new Gowa();
 const host = 'https://example.test/gowa';
