@@ -21,6 +21,10 @@ Existing version 1 workflows keep their resource and operation IDs. **Label Chat
 
 Package 4.6.0 adds blocklist, message pin, call log and device webhook operations to node version 2. It also fixes **Set Avatar** uploads on both node versions.
 
+## GOWA v10.10.0
+
+Node version 2 supports [Device API keys](#credentials), [video notes](#send-a-video-note) and the [recording audio indicator](#example-send-chat-presence) in this source tree. The published 4.6.0 package uses Basic Auth only. Upgrade the node before enabling a key on a device used by an existing workflow.
+
 ## GOWA v10.7.0
 
 Use package 4.5.0 or later and node version 2. Check `GET /app/info` for
@@ -120,6 +124,7 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 
 - **Get Connection Status** - Check whether the WhatsApp client is connected and logged in
 - **Get Device Info** - List registered devices on v10 or WhatsApp sessions on v9
+- **Get Media by Path** - Pass the complete `file_url` or `qr_link` from GOWA, including `device_id` and `sig`, with the same credential that requested it. The URL must point to `/statics/` under your configured Host URL. The node accepts relative `statics/` paths and does not follow redirects. A Device API key needs `whatsapp:read` for media or `whatsapp:session` for a login QR code.
 - **Login** - Login to WhatsApp server with QR code
 - **Login with Code** - Login with pairing code
 - **Logout** - Disconnect the WhatsApp account and keep the device slot for pairing
@@ -147,13 +152,13 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 - **List Blasts / Get Blast / List Blast Recipients** - Track progress and individual outcomes on version 2
 - **Pause Blast / Resume Blast / Cancel Blast** - Control pending recipients on version 2
 - **Send Link** - Send a URL and caption. On version 2, setting a preview title, description or thumbnail URL replaces automatic page metadata.
-- **Send Media** - Send media files (image, audio, video, or any file) with optional caption
+- **Send Media** - Send images, audio, videos or files with an optional caption, or a round video note on node version 2
 - **Send Interactive Message** - Send experimental buttons, lists, or carousel cards using GOWA’s interactive message schema
 - **Send Sticker** - Send sticker with automatic conversion to WebP format
 - **Send Contact** - Send contact information
 - **Send Location** - Send location coordinates
 - **Send Poll** - Send polls with multiple options
-- **Send Chat Presence** - Send typing indicator (start/stop)
+- **Send Chat Presence** - Show typing, indicate audio recording on version 2, or clear the indicator
 - **Send Presence** - Send presence status (available/unavailable)
 
 On node version 2 with GOWA v10, text, link, media, sticker, contact, location, poll, and interactive sends accept an optional **Idempotency Key**. See [Retry sends safely](#example-retry-sends-safely).
@@ -255,14 +260,12 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 
 ## Credentials
 
-This node requires GOWA API credentials:
+Set **Host URL** to your GOWA server, including any base path. Use HTTPS outside local development. Enter the raw **Device ID**, including spaces and plus signs. Version 2 encodes it once for each input item.
 
-1. **Host URL** - URL of your GOWA API server (default: <http://localhost:3000>)
-2. **Username** - Basic auth username
-3. **Password** - Basic auth password
-4. **Device ID** - (Optional) Default device identifier for multi-device support. Used when the node-level Device ID parameter is empty. Enter the original ID, including any spaces or plus signs. Version 2 encodes it once and resolves the credential for each item.
+- **Basic Auth** is the default for saved credentials. Enter your **Username** and **Password**. The node can override the credential's Device ID for each item. Use Basic Auth for administration, including device registration and webhooks.
+- **Device API Key** requires GOWA v10.10.0 or later and node version 2. Create one credential per device. Enter the key starting with `gowa_dev_` and the matching **Device ID**. Leave the node override empty or use that same ID. Store the key only in the credential. Use the final Host URL because the node does not follow redirects with a device key.
 
-The credentials use HTTP Basic Authentication to connect to your GOWA API instance.
+An active key replaces Basic Auth for that device's WhatsApp operations. Grant only the scopes your workflow needs. Sending requires `whatsapp:send`. Quoting a stored message also requires `whatsapp:read`. The connection test checks whether GOWA recognizes the key. The server checks the device and scopes on each operation.
 
 ## Usage
 
@@ -363,6 +366,21 @@ For continuous updates after **Subscribe to Presence**, set `WHATSAPP_PRESENCE_O
 8. Optionally add a caption
 9. Execute the node
 
+### Send a video note
+
+On node version 2, choose **Send → Send Media → Video** and turn on **Video Note**.
+Enter a phone number or a group ID such as `120363025246125486@g.us`.
+Choose **File Upload** for binary input or **URL** for a public video URL.
+Leave **Caption** empty and **View Once** off. You can still compress the
+video and reply to a message. Channels and Status cannot receive notes.
+
+Before posting a note, the node checks `GET /app/info`. With Basic Auth it requires
+`results.video_note: true`. A Device API key cannot read this admin endpoint.
+GOWA introduced keys and video notes together in v10.10.0, so the node checks for
+the authenticated key response (HTTP 403 with `ACCESS_DENIED`). A proxy that
+changes this response will block the check. If verification fails, the node
+stops before sending the video. Regular videos skip the check.
+
 ### Example: Multi-Device Management
 
 1. Select **Device** as the resource
@@ -383,7 +401,7 @@ For continuous updates after **Subscribe to Presence**, set `WHATSAPP_PRESENCE_O
 1. Select **Send** as the resource
 2. Select **Send Chat Presence** as the operation
 3. Enter the phone number
-4. Choose "Start Typing" or "Stop Typing" action
+4. Choose **Start Typing** or, on node version 2 with GOWA v10.10.0 or later, **Recording Audio**. Choose **Stop** to clear either indicator (**Stop Typing** on version 1).
 5. Execute the node
 
 ## Resources

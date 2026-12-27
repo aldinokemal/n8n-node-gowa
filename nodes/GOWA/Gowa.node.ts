@@ -18,8 +18,11 @@ import { executeChatOperation, chatOperations, chatProperties } from './chat.ope
 import { executeNewsletterOperation, newsletterOperations, newsletterProperties } from './newsletter.operations';
 import { v2Only } from './properties';
 import { listProperties } from './list-properties';
+import { testGowa } from '../../credentials/GOWAApi.credentials';
 
 export class Gowa implements INodeType {
+	methods = { credentialTest: { testGowa } };
+
 	description: INodeTypeDescription = {
 		name: 'gowa',
 		displayName: 'GOWA',
@@ -38,6 +41,7 @@ export class Gowa implements INodeType {
 			{
 				name: 'goWhatsappApi',
 				required: true,
+				testedBy: 'testGowa',
 			},
 		],
 		requestDefaults: {
@@ -112,7 +116,7 @@ export class Gowa implements INodeType {
 					},
 				},
 				default: '',
-				description: 'Optional device ID override. If set, it takes priority over the credential device ID.',
+				description: 'Overrides the Basic Auth device. With a Device API key, leave empty or use the same Device ID.',
 			},
 			...appOperations,
 			...appProperties,

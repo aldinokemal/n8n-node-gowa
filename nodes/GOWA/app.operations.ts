@@ -77,7 +77,7 @@ export const appOperations: INodeProperties[] = [
 		},
 		default: '',
 		placeholder: 'statics/media/628123456789/2024-01-15/1705123456-abc123.jpg',
-		description: 'The relative path to the media file (e.g., statics/media/phone/date/filename)',
+		description: 'A statics/ path or a complete file_url or qr_link from this GOWA server, including any signature',
 	},
 ];
 
@@ -160,18 +160,34 @@ export const executeAppOperation: OperationExecutor = async function (
 		case 'getDeviceInfo':
 			requestOptions.url = `${baseUrl}/app/devices`;
 			break;
-		case 'getMediaByPath':
+		case 'getMediaByPath': {
 			const mediaPath = this.getNodeParameter('mediaPath', itemIndex) as string;
-			if (!mediaPath) {
-				throw new NodeOperationError(this.getNode(), 'Media path is required');
+			const base = new URL(baseUrl + '/');
+			let link: URL;
+			try {
+				// Saved workflows use both statics/... and /statics/... relative to Host URL.
+				link = new URL(mediaPath.replace(/^\/(?=statics\/)/, ''), base);
+			} catch {
+				throw new NodeOperationError(this.getNode(), 'Invalid GOWA media path', { itemIndex });
 			}
-			// Remove leading slash if present and ensure it starts with statics/
-			const cleanPath = mediaPath.replace(/^\/+/, '');
-			if (!cleanPath.startsWith('statics/')) {
-				throw new NodeOperationError(this.getNode(), 'Media path must start with "statics/"');
+			if (link.origin !== base.origin || link.username || link.password || link.hash ||
+				!link.pathname.startsWith(base.pathname + 'statics/') || link.pathname.endsWith('/') ||
+				/%2f|%5c/i.test(link.pathname)) {
+				throw new NodeOperationError(this.getNode(), 'Use a statics/ file from the configured GOWA server', { itemIndex });
 			}
-			requestOptions.url = `${baseUrl}/${cleanPath}`;
-			break;
+			const response = await requestOperation.call(this, itemIndex, operation, {
+				method: 'GET', url: baseUrl + '/' + link.pathname.slice(base.pathname.length) + link.search,
+				headers: deviceIdHeader, followRedirect: false, encoding: null, resolveWithFullResponse: true,
+			});
+			return {
+				mediaPath,
+				statusCode: response.statusCode,
+				headers: response.headers,
+				contentType: response.headers['content-type'],
+				contentLength: response.headers['content-length'],
+				body: response.body,
+			};
+		}
 		case 'reconnect':
 			requestOptions.url = `${baseUrl}/app/reconnect`;
 			break;
@@ -191,25 +207,6 @@ export const executeAppOperation: OperationExecutor = async function (
 			break;
 		default:
 			throw new NodeOperationError(this.getNode(), `Unknown app operation: ${operation}`);
-	}
-
-	// For media operations, we need to handle binary data differently
-	if (operation === 'getMediaByPath') {
-		const response = await requestOperation.call(this, itemIndex, operation, {
-			...requestOptions,
-			headers: deviceIdHeader,
-			encoding: 'binary',
-			returnFullResponse: true,
-		});
-
-		return {
-			mediaPath: this.getNodeParameter('mediaPath', itemIndex),
-			statusCode: response.statusCode,
-			headers: response.headers,
-			contentType: response.headers['content-type'],
-			contentLength: response.headers['content-length'],
-			body: response.body,
-		};
 	}
 
 	return requestOperation.call(this, itemIndex, operation, {
