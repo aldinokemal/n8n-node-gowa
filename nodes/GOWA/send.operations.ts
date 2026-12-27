@@ -983,6 +983,9 @@ export const executeSendOperation: OperationExecutor = async function (
 
 		case 'sendMedia': {
 			const mediaType = this.getNodeParameter('mediaType', itemIndex) as string;
+			if (!['image', 'audio', 'video', 'file'].includes(mediaType)) {
+				throw new NodeOperationError(this.getNode(), 'Unsupported media type', { itemIndex });
+			}
 			const mediaSource = this.getNodeParameter('mediaSource', itemIndex) as string;
 			requestOptions.url = `${baseUrl}/send/${mediaType}`;
 			const body = requestOptions.body;
@@ -1008,7 +1011,7 @@ export const executeSendOperation: OperationExecutor = async function (
 				// and video notes together in v10.10.0, but keys cannot read /app/info.
 				const keyed = credentials.authentication === 'deviceApiKey';
 				const info = await requestOperation.call(this, itemIndex, operation, {
-					method: 'GET', url: `${baseUrl}/app/info`, json: true,
+					method: 'GET', url: `${baseUrl}/app/info`, json: true, followRedirect: false,
 					...(keyed && { simple: false, resolveWithFullResponse: true }),
 				});
 				if (keyed && !verifiedDeviceKey(info)) {

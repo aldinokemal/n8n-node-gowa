@@ -179,14 +179,18 @@ export const executeAppOperation: OperationExecutor = async function (
 				method: 'GET', url: baseUrl + '/' + link.pathname.slice(base.pathname.length) + link.search,
 				headers: deviceIdHeader, followRedirect: false, encoding: null, resolveWithFullResponse: true,
 			});
-			return {
+			const json = {
 				mediaPath,
 				statusCode: response.statusCode,
 				headers: response.headers,
 				contentType: response.headers['content-type'],
 				contentLength: response.headers['content-length'],
-				body: response.body,
 			};
+			if (this.getNode().typeVersion < 2) return { ...json, body: response.body };
+
+			const fileName = decodeURIComponent(link.pathname.slice(link.pathname.lastIndexOf('/') + 1));
+			const data = await this.helpers.prepareBinaryData(response.body, fileName, json.contentType?.split(';')[0]);
+			return [{ json, binary: { data }, pairedItem: { item: itemIndex } }];
 		}
 		case 'reconnect':
 			requestOptions.url = `${baseUrl}/app/reconnect`;

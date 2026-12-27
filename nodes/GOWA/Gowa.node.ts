@@ -18,11 +18,8 @@ import { executeChatOperation, chatOperations, chatProperties } from './chat.ope
 import { executeNewsletterOperation, newsletterOperations, newsletterProperties } from './newsletter.operations';
 import { v2Only } from './properties';
 import { listProperties } from './list-properties';
-import { testGowa } from '../../credentials/GOWAApi.credentials';
 
 export class Gowa implements INodeType {
-	methods = { credentialTest: { testGowa } };
-
 	description: INodeTypeDescription = {
 		name: 'gowa',
 		displayName: 'GOWA',
@@ -41,7 +38,6 @@ export class Gowa implements INodeType {
 			{
 				name: 'goWhatsappApi',
 				required: true,
-				testedBy: 'testGowa',
 			},
 		],
 		requestDefaults: {

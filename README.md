@@ -124,7 +124,7 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 
 - **Get Connection Status** - Check whether the WhatsApp client is connected and logged in
 - **Get Device Info** - List registered devices on v10 or WhatsApp sessions on v9
-- **Get Media by Path** - Pass the complete `file_url` or `qr_link` from GOWA, including `device_id` and `sig`, with the same credential that requested it. The URL must point to `/statics/` under your configured Host URL. The node accepts relative `statics/` paths and does not follow redirects. A Device API key needs `whatsapp:read` for media or `whatsapp:session` for a login QR code.
+- **Get Media by Path** - Pass the complete `file_url` or `qr_link` from GOWA, including `device_id` and `sig`, with the same credential that requested it. The URL must point to `/statics/` under your configured Host URL. The node accepts relative `statics/` paths and does not follow redirects. On v2, connect the output to **Send Media → File Upload** using the binary field `data`. File metadata stays in JSON. On v1, the bytes remain in `json.body`. A Device API key needs `whatsapp:read` for media or `whatsapp:session` for a login QR code.
 - **Login** - Login to WhatsApp server with QR code
 - **Login with Code** - Login with pairing code
 - **Logout** - Disconnect the WhatsApp account and keep the device slot for pairing
@@ -263,9 +263,11 @@ Version 2 adds direct voice controls for GOWA v10.2.0 with
 Set **Host URL** to your GOWA server, including any base path. Use HTTPS outside local development. Enter the raw **Device ID**, including spaces and plus signs. Version 2 encodes it once for each input item.
 
 - **Basic Auth** is the default for saved credentials. Enter your **Username** and **Password**. The node can override the credential's Device ID for each item. Use Basic Auth for administration, including device registration and webhooks.
-- **Device API Key** requires GOWA v10.10.0 or later and node version 2. Create one credential per device. Enter the key starting with `gowa_dev_` and the matching **Device ID**. Leave the node override empty or use that same ID. Store the key only in the credential. Use the final Host URL because the node does not follow redirects with a device key.
+- **Device API Key** requires GOWA v10.10.0 or later and node version 2. Create one credential per device. Enter the key starting with `gowa_dev_` and the matching **Device ID**. Leave the node override empty or use that same ID. Store the key only in the credential. Use HTTPS except on loopback. Enter the final Host URL because requests with a device key and video note capability checks do not follow redirects.
 
-An active key replaces Basic Auth for that device's WhatsApp operations. Grant only the scopes your workflow needs. Sending requires `whatsapp:send`. Quoting a stored message also requires `whatsapp:read`. The connection test checks whether GOWA recognizes the key. The server checks the device and scopes on each operation.
+An active key replaces Basic Auth for that device's WhatsApp operations. Sending requires `whatsapp:send`. Quoting a stored message or running a full Blast preview also requires `whatsapp:read`.
+
+**Test credential** checks the selected device's status and requires `whatsapp:read` for a Device API key. A send-only key can still send messages even if this optional test returns 403.
 
 ## Usage
 
@@ -307,7 +309,7 @@ GOWA v9.10.0 does not deduplicate repeated schedule creation or message forwardi
 
 ### Example: Preview and Create a Blast
 
-Package 4.2.0 adds [CSV Blast](https://docs.gowaoss.dev/examples/scheduled-sends#gowa-blast) to workflow node version 2 for GOWA v10.3.0. Check that `GET /app/info` reports `results.blast_sends: true`. Set an explicit **Device ID** on the node or its credential. Each input item represents one campaign. Supply one binary CSV in the `data` field, for example:
+Package 4.2.0 adds [CSV Blast](https://docs.gowaoss.dev/examples/scheduled-sends#gowa-blast) to workflow node version 2 for GOWA v10.3.0. Use administrator Basic Auth to check that `GET /app/info` reports `results.blast_sends: true`. A full preview reads `sender_ref` from `GET /devices/{device_id}` before submitting the CSV, so a Device API key needs both `whatsapp:read` and `whatsapp:send`. **Check CSV Only** needs only `whatsapp:send`. Set an explicit **Device ID** on the node or its credential. Each input item represents one campaign. Supply one binary CSV in the `data` field, for example:
 
 ```csv
 phone,name
@@ -387,7 +389,7 @@ stops before sending the video. Regular videos skip the check.
 2. Select **Add Device** to create a new device slot
 3. Use **Login Device** or **Login Device with Code** to authenticate
 4. Use **Get Device Status** to check connection status
-5. For app/call/chat/group/message/newsletter/send/user operations, you can set **Device ID** directly in the node to override credential Device ID dynamically per item
+5. With Basic Auth, set **Device ID** on the node to override the credential's device per item. With a Device API key, use the device bound to the key.
 
 ### Example: Get Business Profile
 

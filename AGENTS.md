@@ -49,9 +49,11 @@ scheduled sends and forwards.
 Use the raw Device ID in workflows. `getDeviceIdHeader` encodes it once on v2, including for Blast and device paths. Resolve credentials and authenticate each v2 request with the same item index.
 
 Preserve Basic Auth for saved credentials. Device API keys are v2 only and bind
-one credential to one Device ID. Keep the credential test and video note preflight
-in sync. An arbitrary HTTP 403 does not prove that GOWA accepted the key.
-Keep recording presence and the video note option off v1 workflows.
+one credential to one Device ID. The optional device status test needs read access.
+Video note preflight must still work for send-only keys. An arbitrary HTTP 403
+does not prove that GOWA accepted the key. Keep recording presence and the
+video note option off v1 workflows. Get Media by Path returns bytes in
+`binary.data` on v2 and preserves `json.body` on v1.
 
 The v2 operation list in `properties.ts` guards profile About, avatar removal,
 channel creation and muting, poll votes, group membership settings, chat
