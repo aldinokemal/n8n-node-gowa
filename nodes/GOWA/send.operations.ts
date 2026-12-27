@@ -306,6 +306,13 @@ export const sendProperties: INodeProperties[] = [
 	},
 
 	...operationProperties('send', ['sendMedia'], {
+		asNote: {
+			displayName: 'Video Note',
+			type: 'boolean',
+			default: false,
+			displayOptions: { show: { '@version': [2], mediaType: ['video'] } },
+			description: 'Whether to send a round video note to a private chat or group. Leave Caption empty and View Once off.',
+		},
 		caption: { displayName: 'Caption', type: 'string', default: '', description: 'Caption for the media' },
 	}),
 	...[1, 2].flatMap((version) => operationProperties('send', ['sendLink'], {
@@ -724,66 +731,29 @@ export const sendProperties: INodeProperties[] = [
 	}),
 ];
 
-async function handleFileUpload(this: IExecuteFunctions, endpoint: string, fileParam: string, apiFieldName: string, itemIndex: number): Promise<any> {
-	const phoneNumber = this.getNodeParameter('phoneNumber', itemIndex) as string;
-	const binaryPropertyName = this.getNodeParameter(fileParam, itemIndex) as string;
+async function handleFileUpload(
+	this: IExecuteFunctions,
+	itemIndex: number,
+	request: RequestOptions,
+	deviceIdHeader: Record<string, string>,
+	mediaType: string,
+): Promise<any> {
+	const property = this.getNodeParameter('binaryProperty', itemIndex) as string;
+	const file = this.helpers.assertBinaryData(itemIndex, property);
+	const buffer = await this.helpers.getBinaryDataBuffer(itemIndex, property);
 
-	const binaryData = this.helpers.assertBinaryData(itemIndex, binaryPropertyName);
-	const fileBuffer = await this.helpers.getBinaryDataBuffer(itemIndex, binaryPropertyName);
-
-	const credentials = await getOperationCredentials.call(this, itemIndex);
-	const baseUrl = getBaseUrl(credentials);
-	const fullUrl = `${baseUrl}${endpoint}`;
-	const deviceIdHeader = getDeviceIdHeader(this, itemIndex, credentials);
-
-	const formData: any = {
-		phone: phoneNumber,
-		[apiFieldName]: {
-			value: fileBuffer,
-			options: {
-				filename: binaryData.fileName || 'file',
-				contentType: binaryData.mimeType,
+	// Reuse the URL send fields, encoding booleans and numbers as multipart text.
+	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
+		method: 'POST',
+		url: request.url,
+		headers: sendHeaders(this, itemIndex, deviceIdHeader),
+		formData: {
+			...Object.fromEntries(Object.entries(request.body).map(([key, value]) => [key, String(value)])),
+			[mediaType]: {
+				value: buffer,
+				options: { filename: file.fileName || 'file', contentType: file.mimeType },
 			},
 		},
-	};
-
-	const caption = this.getNodeParameter('caption', itemIndex, '') as string;
-	if (caption) {
-		formData.caption = caption;
-	}
-
-	const replyMessageId = this.getNodeParameter('replyMessageId', itemIndex, '') as string;
-	if (replyMessageId) {
-		formData.reply_message_id = replyMessageId;
-	}
-
-	const isForwarded = this.getNodeParameter('isForwarded', itemIndex, false) as boolean;
-	if (isForwarded) {
-		formData.is_forwarded = 'true';
-	}
-
-	const duration = this.getNodeParameter('duration', itemIndex, 0) as number;
-	if (duration > 0) {
-		formData.duration = duration.toString();
-	}
-
-	if (apiFieldName === 'image' || apiFieldName === 'video') {
-		const viewOnce = this.getNodeParameter('viewOnce', itemIndex, false) as boolean;
-		if (viewOnce) {
-			formData.view_once = 'true';
-		}
-
-		const compress = this.getNodeParameter('compress', itemIndex, false) as boolean;
-		if (compress) {
-			formData.compress = 'true';
-		}
-	}
-
-	const response = await this.helpers.requestWithAuthentication.call(this, 'goWhatsappApi', {
-		method: 'POST' as IHttpRequestMethods,
-		url: fullUrl,
-		headers: sendHeaders(this, itemIndex, deviceIdHeader),
-		formData,
 	}, undefined, this.getNode().typeVersion >= 2 ? itemIndex : undefined);
 	return JSON.parse(response);
 }
@@ -1005,45 +975,48 @@ export const executeSendOperation: OperationExecutor = async function (
 			requestOptions.body.type = presenceType;
 			break;
 
-		case 'sendMedia':
+		case 'sendMedia': {
 			const mediaType = this.getNodeParameter('mediaType', itemIndex) as string;
 			const mediaSource = this.getNodeParameter('mediaSource', itemIndex) as string;
+			requestOptions.url = `${baseUrl}/send/${mediaType}`;
+			const body = requestOptions.body;
+			const caption = this.getNodeParameter('caption', itemIndex, '');
+			if (caption) body.caption = caption;
+			const duration = this.getNodeParameter('duration', itemIndex, 0) as number;
+			if (duration > 0) body.duration = duration;
+			if (mediaType === 'image' || mediaType === 'video') {
+				if (this.getNodeParameter('viewOnce', itemIndex, false)) body.view_once = true;
+				if (this.getNodeParameter('compress', itemIndex, false)) body.compress = true;
+			}
+
+			const asNote = mediaType === 'video' && this.getNode().typeVersion >= 2 &&
+				this.getNodeParameter('asNote', itemIndex, false) === true;
+			if (asNote) {
+				if (/@(newsletter|broadcast)$/.test(String(body.phone).trim())) {
+					throw new NodeOperationError(this.getNode(), 'Choose a private chat or group for a video note', { itemIndex });
+				}
+				if (body.caption || body.view_once) {
+					throw new NodeOperationError(this.getNode(), 'Video notes cannot use Caption or View Once', { itemIndex });
+				}
+				// Older servers silently deliver an ordinary video when they receive as_note.
+				const info = await requestOperation.call(this, itemIndex, operation, {
+					method: 'GET', url: `${baseUrl}/app/info`, json: true,
+				});
+				if (info?.results?.video_note !== true) {
+					throw new NodeOperationError(this.getNode(), 'This GOWA server does not support video notes', { itemIndex });
+				}
+				body.as_note = true;
+			}
 
 			if (mediaSource === 'file') {
-				return await handleFileUpload.call(this, `/send/${mediaType}`, 'binaryProperty', mediaType, itemIndex);
-			} else {
-				// Handle media URL (only for image, audio, video)
-				if (mediaType === 'file') {
-					throw new NodeOperationError(this.getNode(), 'File type does not support URL source. Please use file upload.');
-				}
-
-				const mediaUrl = this.getNodeParameter('mediaUrl', itemIndex) as string;
-				requestOptions.url = `${baseUrl}/send/${mediaType}`;
-				requestOptions.body[`${mediaType}_url`] = mediaUrl;
-
-				const caption = this.getNodeParameter('caption', itemIndex, '') as string;
-				if (caption) {
-					requestOptions.body.caption = caption;
-				}
-
-				const duration = this.getNodeParameter('duration', itemIndex, 0) as number;
-				if (duration > 0) {
-					requestOptions.body.duration = duration;
-				}
-
-				if (mediaType === 'image' || mediaType === 'video') {
-					const viewOnce = this.getNodeParameter('viewOnce', itemIndex, false) as boolean;
-					if (viewOnce) {
-						requestOptions.body.view_once = viewOnce;
-					}
-
-					const compress = this.getNodeParameter('compress', itemIndex, false) as boolean;
-					if (compress) {
-						requestOptions.body.compress = compress;
-					}
-				}
+				return handleFileUpload.call(this, itemIndex, requestOptions, deviceIdHeader, mediaType);
 			}
+			if (mediaType === 'file') {
+				throw new NodeOperationError(this.getNode(), 'File type does not support URL source. Please use file upload.');
+			}
+			body[`${mediaType}_url`] = this.getNodeParameter('mediaUrl', itemIndex);
 			break;
+		}
 
 		case 'sendContact':
 			const contactName = this.getNodeParameter('contactName', itemIndex) as string;

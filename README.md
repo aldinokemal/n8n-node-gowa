@@ -147,7 +147,7 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 - **List Blasts / Get Blast / List Blast Recipients** - Track progress and individual outcomes on version 2
 - **Pause Blast / Resume Blast / Cancel Blast** - Control pending recipients on version 2
 - **Send Link** - Send a URL and caption. On version 2, setting a preview title, description or thumbnail URL replaces automatic page metadata.
-- **Send Media** - Send media files (image, audio, video, or any file) with optional caption
+- **Send Media** - Send images, audio, videos or files with an optional caption, or a round video note on node version 2
 - **Send Interactive Message** - Send experimental buttons, lists, or carousel cards using GOWA’s interactive message schema
 - **Send Sticker** - Send sticker with automatic conversion to WebP format
 - **Send Contact** - Send contact information
@@ -362,6 +362,19 @@ For continuous updates after **Subscribe to Presence**, set `WHATSAPP_PRESENCE_O
 7. For URLs: enter the media URL
 8. Optionally add a caption
 9. Execute the node
+
+### Send a video note
+
+On node version 2, choose **Send → Send Media → Video** and turn on **Video Note**.
+Enter a phone number or a group ID such as `120363025246125486@g.us`.
+Choose **File Upload** for binary input or **URL** for a public video URL.
+Leave **Caption** empty and **View Once** off. You can still compress the
+video and reply to a message. Channels and Status cannot receive notes.
+
+For each video note, the node checks for `results.video_note: true` in
+`GET /app/info` before sending `as_note=true` to `POST /send/video`.
+If the server lacks support, the item fails before the video is sent.
+Regular videos skip this check.
 
 ### Example: Multi-Device Management
 

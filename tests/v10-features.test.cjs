@@ -13,10 +13,9 @@ function resolve(typeVersion, parameters) {
 		{ typeVersion }, node.description);
 }
 
-// Resolve parameters like a saved workflow, then capture the single request the node makes.
-async function request(typeVersion, parameters) {
+// Resolve parameters like a saved workflow and capture the operation's request.
+async function request(typeVersion, parameters, { info, requests = [] } = {}) {
 	const params = resolve(typeVersion, parameters);
-	const requests = [];
 	await node.execute.call({
 		getNode: () => ({ name: 'GOWA', typeVersion }),
 		getInputData: () => [{ json: {} }],
@@ -28,24 +27,83 @@ async function request(typeVersion, parameters) {
 		},
 		continueOnFail: () => false,
 		helpers: {
-			assertBinaryData: () => ({ fileName: 'a.jpg', mimeType: 'image/jpeg' }),
-			getBinaryDataBuffer: async () => Buffer.from('jpg'),
+			assertBinaryData: () => params.mediaType === 'video'
+				? { fileName: 'note.mp4', mimeType: 'video/mp4' }
+				: { fileName: 'a.jpg', mimeType: 'image/jpeg' },
+			getBinaryDataBuffer: async () => Buffer.from(params.mediaType === 'video' ? 'mp4' : 'jpg'),
 			prepareBinaryData: async (data, name, type) => {
 				assert.equal(name, 'call.wav');
 				assert.equal(type, 'audio/wav');
 				return { data: data.toString('base64') };
 			},
-			requestWithAuthentication: async (credential, options) => {
+			requestWithAuthentication: async (credential, options, _extra, itemIndex) => {
 				assert.equal(credential, 'goWhatsappApi');
 				requests.push(options);
+				if (options.url === host + '/app/info') {
+					assert.equal(itemIndex, 0);
+					assert.equal(options.method, 'GET');
+					return { results: info };
+				}
 				if (options.encoding === null) return Buffer.from('RIFF');
 				return options.formData ? '{"code":"SUCCESS"}' : { code: 'SUCCESS' };
 			},
 		},
 	});
-	assert.equal(requests.length, 1);
-	return requests[0];
+	assert.equal(requests.length, info ? 2 : 1);
+	return requests.at(-1);
 }
+
+const video = {
+	resource: 'send', operation: 'sendMedia', mediaType: 'video', phoneNumber: phone,
+	mediaSource: 'url', mediaUrl: 'https://example.com/note.mp4',
+};
+
+test('version 2 sends video notes by URL and binary upload after checking server support', async () => {
+	const params = { ...video, asNote: true, compress: true, replyMessageId: 'msg', duration: 86400,
+		deviceIdOverride: 'desk +1', idempotencyKey: 'note-1' };
+	const info = { video_note: true };
+	const url = await request(2, params, { info });
+	const upload = await request(2, { ...params, mediaSource: 'file', phoneNumber: '123@g.us' }, { info });
+	for (const sent of [url, upload]) {
+		assert.equal(sent.url, host + '/send/video');
+		assert.equal(sent.method, 'POST');
+		assert.deepEqual(sent.headers, { 'X-Device-Id': 'desk%20%2B1', 'Idempotency-Key': 'note-1' });
+	}
+	assert.deepEqual(url.body, { phone, video_url: video.mediaUrl, as_note: true,
+		compress: true, reply_message_id: 'msg', duration: 86400 });
+	assert.deepEqual(upload.formData, { phone: '123@g.us', as_note: 'true', compress: 'true',
+		reply_message_id: 'msg', duration: '86400',
+		video: { value: Buffer.from('mp4'), options: { filename: 'note.mp4', contentType: 'video/mp4' } } });
+});
+
+test('a missing or false video_note flag stops the send before posting media', async () => {
+	for (const info of [{}, { video_note: false }, { video_note: 'true' }]) {
+		const requests = [];
+		await assert.rejects(request(2, { ...video, asNote: true }, { info, requests }), /does not support video notes/);
+		assert.deepEqual(requests.map(r => r.url), [host + '/app/info']);
+	}
+});
+
+test('video notes reject incompatible fields and recipients before any request', async () => {
+	for (const fields of [{ caption: 'hi' }, { viewOnce: true }, { phoneNumber: ' +status@broadcast ' }, { phoneNumber: '123@newsletter' }]) {
+		const requests = [];
+		await assert.rejects(request(2, { ...video, ...fields, asNote: true }, { requests }), /video note/i);
+		assert.deepEqual(requests, []);
+	}
+});
+
+test('the note option defaults off and never changes version 1 or non-video media', async () => {
+	assert.equal(resolve(2, video).asNote, false);
+	assert.equal(resolve(1, video).asNote, undefined);
+	const ordinary = await request(2, video);
+	assert.deepEqual(ordinary.body, { phone, video_url: video.mediaUrl });
+	for (const [version, mediaType] of [[1, 'video'], [2, 'image']]) {
+		const params = { ...video, mediaType, asNote: true, caption: 'hello', viewOnce: true };
+		assert.equal(resolve(version, params).asNote, undefined);
+		const sent = await request(version, params);
+		assert.deepEqual(sent.body, { phone, [mediaType + '_url']: video.mediaUrl, caption: 'hello', view_once: true });
+	}
+});
 
 const sends = [
 	{ resource: 'send', operation: 'sendText', phoneNumber: phone, message: 'hi' },
@@ -54,6 +112,18 @@ const sends = [
 	{ resource: 'send', operation: 'sendSticker', phoneNumber: phone },
 	{ resource: 'message', operation: 'forwardMessage', phoneOrGroupId: phone, messageId: 'MSG1' },
 ];
+
+test('ordinary uploads keep their multipart fields on both node versions', async () => {
+	for (const version of [1, 2]) {
+		const sent = await request(version, {
+			...video, mediaSource: 'file', caption: 'Demo', viewOnce: true, isForwarded: true, duration: 86400,
+		});
+		assert.deepEqual(sent.formData, {
+			phone, caption: 'Demo', view_once: 'true', is_forwarded: 'true', duration: '86400',
+			video: { value: Buffer.from('mp4'), options: { filename: 'note.mp4', contentType: 'video/mp4' } },
+		});
+	}
+});
 
 test('v2 sends carry the Idempotency-Key header only when a key is set', async () => {
 	for (const send of sends) {
