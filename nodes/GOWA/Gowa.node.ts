@@ -112,7 +112,7 @@ export class Gowa implements INodeType {
 					},
 				},
 				default: '',
-				description: 'Optional device ID override. If set, it takes priority over the credential device ID.',
+				description: 'Overrides the Basic Auth device. With a Device API key, leave empty or use the same Device ID.',
 			},
 			...appOperations,
 			...appProperties,

@@ -49,8 +49,18 @@ export function pageSizeParameter(operation: string): string {
 }
 
 // Resolve the host, device and authentication against the same input item.
-export function getOperationCredentials(this: IExecuteFunctions, itemIndex: number) {
-	return this.getCredentials('goWhatsappApi', this.getNode().typeVersion >= 2 ? itemIndex : undefined);
+export async function getOperationCredentials(this: IExecuteFunctions, itemIndex: number) {
+	const v2 = this.getNode().typeVersion >= 2;
+	const credentials = await this.getCredentials('goWhatsappApi', v2 ? itemIndex : undefined);
+	if (credentials.authentication === 'deviceApiKey') {
+		if (!v2) throw new NodeOperationError(this.getNode(), 'Device API keys require node version 2', { itemIndex });
+		const field = this.getNodeParameter('resource', itemIndex) === 'device' ? 'deviceId' : 'deviceIdOverride';
+		const device = this.getNodeParameter(field, itemIndex, '');
+		if (device && device !== credentials.deviceId) {
+			throw new NodeOperationError(this.getNode(), 'Use the Device ID from the Device API key credential', { itemIndex });
+		}
+	}
+	return credentials;
 }
 
 export function getBaseUrl(credentials: ICredentialDataDecryptedObject): string {

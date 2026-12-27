@@ -1,9 +1,11 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { NodeHelpers } = require('n8n-workflow');
+const { NodeHelpers, Workflow } = require('n8n-workflow');
 const { Gowa } = require('../dist/nodes/GOWA/Gowa.node.js');
+const { GOWAApi } = require('../dist/credentials/GOWAApi.credentials.js');
 
 const node = new Gowa();
+const api = new GOWAApi();
 const host = 'https://example.test/gowa';
 const phone = '628123456789';
 const proxy = 'socks5://user:pass@proxy.example.com:1080';
@@ -13,14 +15,13 @@ function resolve(typeVersion, parameters) {
 		{ typeVersion }, node.description);
 }
 
-// Resolve parameters like a saved workflow, then capture the single request the node makes.
-async function request(typeVersion, parameters) {
+// Resolve parameters like a saved workflow and capture the operation's request.
+async function request(typeVersion, parameters, { info, requests = [], credentials } = {}) {
 	const params = resolve(typeVersion, parameters);
-	const requests = [];
 	await node.execute.call({
 		getNode: () => ({ name: 'GOWA', typeVersion }),
 		getInputData: () => [{ json: {} }],
-		getCredentials: async () => ({ hostUrl: host, deviceId: 'credential-device' }),
+		getCredentials: async () => credentials ?? { hostUrl: host, deviceId: 'credential-device' },
 		getNodeParameter: (key, _i, fallback) => {
 			if (Object.hasOwn(params, key)) return params[key];
 			if (fallback !== undefined) return fallback;
@@ -28,24 +29,242 @@ async function request(typeVersion, parameters) {
 		},
 		continueOnFail: () => false,
 		helpers: {
-			assertBinaryData: () => ({ fileName: 'a.jpg', mimeType: 'image/jpeg' }),
-			getBinaryDataBuffer: async () => Buffer.from('jpg'),
+			assertBinaryData: () => params.mediaType === 'video'
+				? { fileName: 'note.mp4', mimeType: 'video/mp4' }
+				: { fileName: 'a.jpg', mimeType: 'image/jpeg' },
+			getBinaryDataBuffer: async () => Buffer.from(params.mediaType === 'video' ? 'mp4' : 'jpg'),
 			prepareBinaryData: async (data, name, type) => {
 				assert.equal(name, 'call.wav');
 				assert.equal(type, 'audio/wav');
 				return { data: data.toString('base64') };
 			},
-			requestWithAuthentication: async (credential, options) => {
+			requestWithAuthentication: async (credential, options, _extra, itemIndex) => {
 				assert.equal(credential, 'goWhatsappApi');
+				if (credentials) options = await api.authenticate(credentials, options);
 				requests.push(options);
+				if (options.url === host + '/app/info') {
+					assert.equal(itemIndex, 0);
+					assert.equal(options.method, 'GET');
+					if (options.resolveWithFullResponse) return info;
+					return { results: info };
+				}
 				if (options.encoding === null) return Buffer.from('RIFF');
 				return options.formData ? '{"code":"SUCCESS"}' : { code: 'SUCCESS' };
 			},
 		},
 	});
-	assert.equal(requests.length, 1);
-	return requests[0];
+	assert.equal(requests.length, info ? 2 : 1);
+	return requests.at(-1);
 }
+
+const video = {
+	resource: 'send', operation: 'sendMedia', mediaType: 'video', phoneNumber: phone,
+	mediaSource: 'url', mediaUrl: 'https://example.com/note.mp4',
+};
+
+const keyed = { hostUrl: host, authentication: 'deviceApiKey', deviceApiKey: 'gowa_dev_fixture', deviceId: 'desk +1' };
+const denied = { statusCode: 403, body: { code: 'ACCESS_DENIED' } };
+
+test('Get Media by Path preserves signed URLs and binary responses under the configured statics path', async () => {
+	const requests = [];
+	const body = Buffer.from([0xff, 0x00, 0x80]);
+	const headers = { 'content-type': 'image/png', 'content-length': '3' };
+	const data = { data: 'filesystem-v2', fileName: 'a b.png', mimeType: 'image/png' };
+	const download = (mediaPath, typeVersion = 2) => {
+		const params = { resource: 'app', operation: 'getMediaByPath', mediaPath };
+		const credentials = typeVersion === 2 ? keyed : { hostUrl: host, username: 'user', password: 'test' };
+		return node.execute.call({
+			getNode: () => ({ name: 'GOWA', typeVersion }),
+			getInputData: () => [{ json: {} }],
+			getCredentials: async () => credentials,
+			getNodeParameter: (key, _i, fallback) => params[key] ?? fallback,
+			continueOnFail: () => false,
+			helpers: {
+				requestWithAuthentication: async (_, options) => {
+					requests.push(await api.authenticate(credentials, options));
+					return { statusCode: 200, headers, body };
+				},
+				prepareBinaryData: async (buffer, name, type) => {
+					assert.equal(typeVersion, 2);
+					assert.deepEqual(buffer, body);
+					assert.equal(name, data.fileName);
+					assert.equal(type, data.mimeType);
+					return data;
+				},
+			},
+		});
+	};
+	const signed = 'statics/qrcode/a%20b.png?device_id=desk+%2B1&sig=abc';
+	for (const path of [signed, '/' + signed, '/gowa/' + signed, host + '/' + signed]) {
+		const [[{ json, binary, pairedItem }]] = await download(path);
+		const sent = requests.pop();
+		assert.equal(sent.url, host + '/' + signed);
+		assert.equal(sent.headers.Authorization, 'Bearer ' + keyed.deviceApiKey);
+		assert.equal(sent.followRedirect, false);
+		assert.equal(sent.encoding, null);
+		assert.equal(sent.resolveWithFullResponse, true);
+		assert.deepEqual(json, { mediaPath: path, statusCode: 200, headers, contentType: 'image/png', contentLength: '3' });
+		assert.deepEqual(binary, { data });
+		assert.deepEqual(pairedItem, { item: 0 });
+	}
+	const [[legacy]] = await download('/statics/media/old.jpg', 1);
+	assert.deepEqual(legacy.json.body, body);
+	assert.equal(legacy.binary, undefined);
+	const saved = requests.pop();
+	assert.equal(saved.url, host + '/statics/media/old.jpg');
+	assert.equal(saved.followRedirect, false);
+	for (const invalid of [
+		'https://other.test/gowa/statics/media/a', '//other.test/gowa/statics/media/a',
+		'https://user@example.test/gowa/statics/media/a', 'https://example.test/statics/media/a',
+		host + '/statics-other/a', 'statics/%2e%2e/app/info', 'statics/a%2f..%2fsecret', 'statics/',
+	]) {
+		await assert.rejects(download(invalid), /statics/);
+	}
+	assert.deepEqual(requests, []);
+});
+
+test('the n8n credential test uses the configured root or encoded device status', async () => {
+	const workflow = new Workflow({ nodes: [], connections: {}, active: false, nodeTypes: {} });
+	const probe = (data) => api.authenticate(data, {
+		url: workflow.expression.getSimpleParameterValue(
+			{ name: 'probe', type: 'n8n-nodes-base.noOp', typeVersion: 1, parameters: {} },
+			api.test.request.url, 'internal', { $credentials: data }, undefined, ''),
+	});
+	const basic = await probe({ hostUrl: host + '/', username: 'user', password: 'test' });
+	assert.equal(basic.url, host + '/');
+	assert.deepEqual(basic.auth, { username: 'user', password: 'test' });
+	assert.equal(basic.sendCredentialsOnCrossOriginRedirect, false);
+	assert.notEqual(basic.disableFollowRedirect, true);
+	const options = await probe(keyed);
+	assert.equal(options.url, host + '/devices/desk%20%2B1/status');
+	assert.equal(options.headers.Authorization, 'Bearer ' + keyed.deviceApiKey);
+	assert.equal(options.disableFollowRedirect, true);
+	assert.match(api.test.rules.find(rule => rule.properties.value === 403).properties.message, /whatsapp:read/);
+});
+
+test('Device API keys stay on the configured HTTPS server and base path for url and uri', async () => {
+	for (const field of ['url', 'uri']) {
+		const options = await api.authenticate(keyed, { [field]: host + '/send/video' });
+		assert.equal(options.headers.Authorization, 'Bearer ' + keyed.deviceApiKey);
+		assert.equal(options.followRedirect, false);
+		assert.equal(options.followAllRedirects, false);
+		for (const url of [host + '-other/send/video', host + '/send/../../other', host + '/%2e%2e/other',
+			host + '/..%2Fother', 'https://other.test/gowa/send/video']) {
+			await assert.rejects(api.authenticate(keyed, { [field]: url }), /configured GOWA server/);
+		}
+	}
+	const insecure = { ...keyed, hostUrl: 'http://example.test' };
+	await assert.rejects(api.authenticate(insecure, { url: insecure.hostUrl + '/app/info' }), /HTTPS/);
+	for (const address of ['localhost', '127.0.0.1', '[::1]']) {
+		const hostUrl = 'http://' + address + ':3000';
+		await api.authenticate({ ...keyed, hostUrl }, { uri: hostUrl + '/app/info' });
+	}
+	for (const changes of [{ deviceId: '' }, { deviceApiKey: '' }, { deviceApiKey: 'bad key' }]) {
+		await assert.rejects(api.authenticate({ ...keyed, ...changes }, { url: host + '/send/video' }), /Device API Key/);
+	}
+});
+
+test('device keys bind node v2 to the credential device on send and device operations', async () => {
+	const options = { credentials: keyed, requests: [] };
+	await assert.rejects(request(1, video, options), /require node version 2/);
+	await assert.rejects(request(2, { ...video, deviceIdOverride: 'other' }, options), /Device ID/);
+	await assert.rejects(request(2, { resource: 'device', operation: 'getDeviceStatus', deviceId: 'other' }, options), /Device ID/);
+	assert.deepEqual(options.requests, []);
+	const sent = await request(2, video, options);
+	assert.equal(sent.headers['X-Device-Id'], 'desk%20%2B1');
+	assert.equal(sent.headers.Authorization, 'Bearer ' + keyed.deviceApiKey);
+	assert.equal(sent.followRedirect, false);
+});
+
+test('video notes with a Device API key require the authenticated GOWA denial before upload', async () => {
+	const params = { ...video, asNote: true, mediaSource: 'file' };
+	const requests = [];
+	const upload = await request(2, params, { credentials: keyed, info: denied, requests });
+	assert.equal(requests[0].simple, false);
+	assert.equal(requests[0].headers.Authorization, upload.headers.Authorization);
+	assert.equal(upload.formData.as_note, 'true');
+	for (const info of [
+		{ statusCode: 401, body: { code: 'INVALID_DEVICE_API_KEY' } },
+		{ statusCode: 403, body: { code: 'FORBIDDEN' } },
+		{ statusCode: 200, body: { results: { video_note: true } } },
+	]) {
+		const requests = [];
+		await assert.rejects(request(2, params, { credentials: keyed, info, requests }), /Cannot verify/);
+		assert.deepEqual(requests.map(r => r.url), [host + '/app/info']);
+	}
+});
+
+test('chat presence adds recording on v2 while keeping saved typing actions on v1', async () => {
+	const params = { resource: 'send', operation: 'sendChatPresence', phoneNumber: phone };
+	for (const version of [1, 2]) {
+		const property = node.description.properties.find(p => p.name === 'chatPresenceAction' &&
+			p.displayOptions.show['@version'].includes(version));
+		const actions = version === 2 ? ['start', 'recording', 'stop'] : ['start', 'stop'];
+		assert.deepEqual(property.options.map(o => o.value), actions);
+		for (const action of actions) {
+			const sent = await request(version, { ...params, chatPresenceAction: action });
+			assert.equal(sent.url, host + '/send/chat-presence');
+			assert.deepEqual(sent.body, { phone, action });
+		}
+	}
+	await assert.rejects(request(1, { ...params, chatPresenceAction: 'recording' }), /requires node version 2/);
+});
+
+test('version 2 sends video notes by URL and binary upload after checking server support', async () => {
+	const params = { ...video, asNote: true, compress: true, replyMessageId: 'msg', duration: 86400,
+		deviceIdOverride: 'desk +1', idempotencyKey: 'note-1' };
+	const info = { video_note: true };
+	const url = await request(2, params, { info });
+	const upload = await request(2, { ...params, mediaSource: 'file', phoneNumber: '123@g.us' }, { info });
+	for (const sent of [url, upload]) {
+		assert.equal(sent.url, host + '/send/video');
+		assert.equal(sent.method, 'POST');
+		assert.deepEqual(sent.headers, { 'X-Device-Id': 'desk%20%2B1', 'Idempotency-Key': 'note-1' });
+	}
+	assert.deepEqual(url.body, { phone, video_url: video.mediaUrl, as_note: true,
+		compress: true, reply_message_id: 'msg', duration: 86400 });
+	assert.deepEqual(upload.formData, { phone: '123@g.us', as_note: 'true', compress: 'true',
+		reply_message_id: 'msg', duration: '86400',
+		video: { value: Buffer.from('mp4'), options: { filename: 'note.mp4', contentType: 'video/mp4' } } });
+});
+
+test('unsupported media types never reach the server', async () => {
+	for (const version of [1, 2]) {
+		const requests = [];
+		await assert.rejects(request(version, { ...video, mediaType: 'other' }, { requests }), /Unsupported media type/);
+		assert.deepEqual(requests, []);
+	}
+});
+
+test('a missing or false video_note flag stops the send before posting media', async () => {
+	for (const info of [{}, { video_note: false }, { video_note: 'true' }]) {
+		const requests = [];
+		await assert.rejects(request(2, { ...video, asNote: true }, { info, requests }), /does not support video notes/);
+		assert.deepEqual(requests.map(r => r.url), [host + '/app/info']);
+		assert.equal(requests[0].followRedirect, false);
+	}
+});
+
+test('video notes reject incompatible fields and recipients before any request', async () => {
+	for (const fields of [{ caption: 'hi' }, { viewOnce: true }, { phoneNumber: ' +status@broadcast ' }, { phoneNumber: '123@newsletter' }]) {
+		const requests = [];
+		await assert.rejects(request(2, { ...video, ...fields, asNote: true }, { requests }), /video note/i);
+		assert.deepEqual(requests, []);
+	}
+});
+
+test('the note option defaults off and never changes version 1 or non-video media', async () => {
+	assert.equal(resolve(2, video).asNote, false);
+	assert.equal(resolve(1, video).asNote, undefined);
+	const ordinary = await request(2, video);
+	assert.deepEqual(ordinary.body, { phone, video_url: video.mediaUrl });
+	for (const [version, mediaType] of [[1, 'video'], [2, 'image']]) {
+		const params = { ...video, mediaType, asNote: true, caption: 'hello', viewOnce: true };
+		assert.equal(resolve(version, params).asNote, undefined);
+		const sent = await request(version, params);
+		assert.deepEqual(sent.body, { phone, [mediaType + '_url']: video.mediaUrl, caption: 'hello', view_once: true });
+	}
+});
 
 const sends = [
 	{ resource: 'send', operation: 'sendText', phoneNumber: phone, message: 'hi' },
@@ -54,6 +273,18 @@ const sends = [
 	{ resource: 'send', operation: 'sendSticker', phoneNumber: phone },
 	{ resource: 'message', operation: 'forwardMessage', phoneOrGroupId: phone, messageId: 'MSG1' },
 ];
+
+test('ordinary uploads keep their multipart fields on both node versions', async () => {
+	for (const version of [1, 2]) {
+		const sent = await request(version, {
+			...video, mediaSource: 'file', caption: 'Demo', viewOnce: true, isForwarded: true, duration: 86400,
+		});
+		assert.deepEqual(sent.formData, {
+			phone, caption: 'Demo', view_once: 'true', is_forwarded: 'true', duration: '86400',
+			video: { value: Buffer.from('mp4'), options: { filename: 'note.mp4', contentType: 'video/mp4' } },
+		});
+	}
+});
 
 test('v2 sends carry the Idempotency-Key header only when a key is set', async () => {
 	for (const send of sends) {
