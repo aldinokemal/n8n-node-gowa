@@ -23,7 +23,7 @@ Package 4.6.0 adds blocklist, message pin, call log and device webhook operation
 
 ## GOWA v10.10.0
 
-Node version 2 supports [Device API keys](#credentials), [video notes](#send-a-video-note) and the [recording audio indicator](#example-send-chat-presence) in this source tree. The published 4.6.0 package uses Basic Auth only. Upgrade the node before enabling a key on a device used by an existing workflow.
+Use package 4.7.0 or later and node version 2 for [Device API keys](#credentials), [video notes](#send-a-video-note) and the [recording audio indicator](#example-send-chat-presence). Package 4.6.0 uses Basic Auth only. Upgrade the node before enabling a key on a device used by an existing workflow.
 
 ## GOWA v10.7.0
 
