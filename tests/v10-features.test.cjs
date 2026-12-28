@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { NodeHelpers, Workflow } = require('n8n-workflow');
+const { NodeApiError, NodeHelpers, Workflow } = require('n8n-workflow');
 const { Gowa } = require('../dist/nodes/GOWA/Gowa.node.js');
 const { GOWAApi } = require('../dist/credentials/GOWAApi.credentials.js');
 
@@ -64,6 +64,54 @@ const video = {
 
 const keyed = { hostUrl: host, authentication: 'deviceApiKey', deviceApiKey: 'gowa_dev_fixture', deviceId: 'desk +1' };
 const denied = { statusCode: 403, body: { code: 'ACCESS_DENIED' } };
+
+test('continue on error returns only verified send pacing and lookup details on v2', async () => {
+	const paced = { code: 'SEND_PACING_LIMITED', message: 'private', results: { retry_after: 17, secret: 'private' } };
+	const lookup = { code: 'RECIPIENT_LOOKUP_FAILED', message: 'private phone' };
+	// n8n wraps the HTTP error. Multipart requests receive the body as a string.
+	const wrapped = (statusCode, error) => new NodeApiError({ name: 'GOWA' },
+		Object.assign(new Error(statusCode + ' - ' + JSON.stringify(error)), { statusCode, error }));
+	const run = (typeVersion, errors, continueOnFail = true) => {
+		const params = resolve(typeVersion, { resource: 'send', operation: 'sendText', phoneNumber: phone, message: 'private' });
+		let index = 0;
+		return node.execute.call({
+			getNode: () => ({ name: 'GOWA', typeVersion }),
+			getInputData: () => errors.map(() => ({ json: {} })),
+			getCredentials: async () => ({ hostUrl: host, deviceId: 'desk' }),
+			getNodeParameter: (key, _i, fallback) => params[key] ?? fallback,
+			continueOnFail: () => continueOnFail,
+			helpers: { requestWithAuthentication: async () => {
+				const error = errors[index++];
+				if (error) throw error;
+				return { code: 'SUCCESS' };
+			} },
+		});
+	};
+	const original = wrapped(429, paced);
+	const timelock = wrapped(429, { code: 'WA_REACHOUT_TIMELOCK' });
+	const unavailable = wrapped(503, 'Service unavailable');
+	const [items] = await run(2, [
+		original, wrapped(429, JSON.stringify(paced)), wrapped(503, lookup), null,
+		{ statusCode: 503, error: lookup, message: 'private' },
+		wrapped(429, { ...paced, results: { retry_after: 'private' } }),
+		timelock, wrapped(503, paced), unavailable,
+		{ statusCode: 503, error: { code: 'MAINTENANCE' }, message: 'Offline for maintenance' },
+		{ statusCode: 429, error: lookup, message: 'private number' },
+		{ statusCode: 503, error: '{"code":"RECIPIENT_LOOKUP_FAILED",', message: 'private number' },
+	]);
+	assert.deepEqual(items[0].json, { error: 'GOWA send limit reached (HTTP 429)', code: paced.code, results: { retry_after: 17 } });
+	assert.deepEqual(items[1], items[0]);
+	assert.deepEqual(items[2].json, { error: 'GOWA recipient lookup failed (HTTP 503)', code: lookup.code });
+	assert.deepEqual(items[3].json, { code: 'SUCCESS' });
+	assert.deepEqual(items[4], items[2]);
+	for (const item of items.slice(5)) assert.deepEqual(Object.keys(item.json), ['error']);
+	assert.deepEqual(items[6].json, { error: timelock.message });
+	assert.deepEqual(items[8].json, { error: unavailable.message });
+	assert.deepEqual(items[9].json, { error: 'Offline for maintenance' });
+	assert.doesNotMatch(JSON.stringify(items), /private/);
+	assert.deepEqual(await run(1, [original]), [[{ json: { error: original.message } }]]);
+	await assert.rejects(run(2, [original], false), (err) => err === original);
+});
 
 test('Get Media by Path preserves signed URLs and binary responses under the configured statics path', async () => {
 	const requests = [];
@@ -507,6 +555,18 @@ test('version 2 account, group, poll and chat actions keep the selected device',
 	await assert.rejects(request(2, { ...poll, voteOptions: '[false]' }), /Selected Options/);
 });
 
+test('channel polls and reaction removal keep the channel ID and empty emoji', async () => {
+	const channel = '123@newsletter';
+	for (const version of [1, 2]) {
+		const poll = await request(version, { resource: 'send', operation: 'sendPoll', phoneNumber: channel,
+			question: 'Lunch?', options: 'Rice, Noodles', maxAnswer: 1 });
+		assert.deepEqual(poll.body, { phone: channel, question: 'Lunch?', options: ['Rice', 'Noodles'], max_answer: 1 });
+		const remove = await request(version, { resource: 'message', operation: 'reactMessage',
+			phoneOrGroupId: channel, messageId: 'POST', emoji: '' });
+		assert.deepEqual(remove.body, { phone: channel, emoji: '' });
+	}
+});
+
 test('blocking, pinning, call logs and device webhooks are available only on version 2', async () => {
 	const message = { resource: 'message', phoneOrGroupId: phone, messageId: 'A/B' };
 	const device = { resource: 'device', deviceId: 'desk +1' };
@@ -524,6 +584,7 @@ test('blocking, pinning, call logs and device webhooks are available only on ver
 		[{ ...update, webhookChanges: { webhook_headers: '{"X-Tenant":"42"}' } }, 'PATCH', webhookPath,
 			{ webhook_headers: { 'X-Tenant': '42' } }],
 		[{ ...update, webhookChanges: { webhook_headers: {} } }, 'PATCH', webhookPath, { webhook_headers: {} }],
+		[{ ...update, webhookChanges: { webhook_events: 'message,chat.archive' } }, 'PATCH', webhookPath, { webhook_events: 'message,chat.archive' }],
 	]) {
 		const sent = await request(2, { ...input, deviceIdOverride: 'desk' });
 		assert.deepEqual([sent.method, sent.url, sent.body], [method, host + path, body]);

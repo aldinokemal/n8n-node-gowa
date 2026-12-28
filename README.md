@@ -21,6 +21,17 @@ Existing version 1 workflows keep their resource and operation IDs. **Label Chat
 
 Package 4.6.0 adds blocklist, message pin, call log and device webhook operations to node version 2. It also fixes **Set Avatar** uploads on both node versions.
 
+## GOWA v10.11.0
+
+With package 4.8.0 and node version 2, workflows that continue on error can check `$json.code` alongside `$json.error`. Use a **Switch** node to handle two failures that occur before GOWA sends a message.
+
+- HTTP 429 `SEND_PACING_LIMITED` means the account has to wait. Set a **Wait** node to `{{ $json.results.retry_after }}` seconds, then retry the original input with the [same idempotency key](#example-retry-sends-safely). The server can limit sends in any 60 seconds as well as per UTC day. Scheduled sends and Blast wait on the server.
+- HTTP 503 `RECIPIENT_LOOKUP_FAILED` means GOWA could not finish checking a number. Retry with backoff. Other HTTP 503 or 429 responses may have a different cause. Check the outcome before retrying a send that timed out.
+
+To track archived chats, add `chat.archive` to the existing **Events** list under **Device → Update Device Webhook**. Compare `timestamp` before applying `payload.archived` to a chat. Events can arrive out of order and include changes made through GOWA.
+
+To answer a bot's menu, use an **HTTP Request** node with the experimental `POST /send/interactive-reply` endpoint. The original menu must be stored in the same account and chat. A Device API key needs both `whatsapp:read` and `whatsapp:send`. **Send Interactive Message** creates a new menu.
+
 ## GOWA v10.10.0
 
 Use package 4.7.0 or later and node version 2 for [Device API keys](#credentials), [video notes](#send-a-video-note) and the [recording audio indicator](#example-send-chat-presence). Package 4.6.0 uses Basic Auth only. Upgrade the node before enabling a key on a device used by an existing workflow.
@@ -157,7 +168,7 @@ On node version 2, login, logout, reconnect, and status calls use `/devices/{dev
 - **Send Sticker** - Send sticker with automatic conversion to WebP format
 - **Send Contact** - Send contact information
 - **Send Location** - Send location coordinates
-- **Send Poll** - Send polls with multiple options
+- **Send Poll** - Send polls with multiple options. GOWA v10.11.0 also accepts a channel ID ending in `@newsletter`.
 - **Send Chat Presence** - Show typing, indicate audio recording on version 2, or clear the indicator
 - **Send Presence** - Send presence status (available/unavailable)
 
@@ -168,8 +179,8 @@ On node version 2 with GOWA v10, text, link, media, sticker, contact, location, 
 - **Delete Message** - Delete a message
 - **Download Media** - Download media content from a message
 - **Revoke Message** - Revoke a message for everyone
-- **Vote in Poll** - Supply the chat, poll message ID and a JSON array of exact option names on version 2. Send `[]` to withdraw a vote. The account must have the poll and its encryption secret.
-- **React to Message** - Add emoji reactions to messages
+- **Vote in Poll** - Supply the chat, poll message ID and a JSON array of exact option names on version 2. Send `[]` to withdraw a vote. The account must have the poll and its encryption secret. Voting in channel polls is unsupported.
+- **React to Message** - Enter an emoji to react or clear **Emoji** to remove your reaction. On GOWA v10.11.0, use the message ID of one of the latest 100 channel posts.
 - **Update Message** - Edit text, including an optional link preview, or update an image or document caption
 - **Read Message** - Mark message as read
 - **Mark as Played** - Send a played receipt for an incoming voice note or audio message

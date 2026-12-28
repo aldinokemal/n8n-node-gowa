@@ -1,4 +1,5 @@
 import {
+	IDataObject,
 	IExecuteFunctions,
 	INodeExecutionData,
 	INodeType,
@@ -18,6 +19,35 @@ import { executeChatOperation, chatOperations, chatProperties } from './chat.ope
 import { executeNewsletterOperation, newsletterOperations, newsletterProperties } from './newsletter.operations';
 import { v2Only } from './properties';
 import { listProperties } from './list-properties';
+
+function continuedError(error: any): IDataObject {
+	const status = String(error.httpCode ?? error.statusCode);
+	if (status !== '429' && status !== '503') return { error: error.message };
+
+	// n8n can wrap the body in NodeApiError.messages[0]. Multipart responses are JSON strings.
+	const fallback = { error: `GOWA request failed (HTTP ${status})` };
+	let body = error.error ?? error.errorResponse?.error ?? error.cause?.error ?? error.context?.data;
+	const wrapped = error.messages?.[0];
+	const prefix = status + ' - ';
+	try {
+		if (body == null && typeof wrapped === 'string' && wrapped.startsWith(prefix)) {
+			body = JSON.parse(wrapped.slice(prefix.length));
+		}
+		if (typeof body === 'string' && body.trimStart().startsWith('{')) body = JSON.parse(body);
+	} catch {
+		return fallback;
+	}
+
+	// A lookup error may contain the recipient's number. Never return the raw response.
+	if (body?.code === 'RECIPIENT_LOOKUP_FAILED') {
+		if (status !== '503') return fallback;
+		return { error: 'GOWA recipient lookup failed (HTTP 503)', code: body.code };
+	}
+	if (body?.code !== 'SEND_PACING_LIMITED') return { error: error.message };
+	const delay = body.results?.retry_after;
+	if (status !== '429' || !Number.isSafeInteger(delay) || delay <= 0) return fallback;
+	return { error: 'GOWA send limit reached (HTTP 429)', code: body.code, results: { retry_after: delay } };
+}
 
 export class Gowa implements INodeType {
 	description: INodeTypeDescription = {
@@ -182,9 +212,7 @@ export class Gowa implements INodeType {
 			} catch (error) {
 				if (this.continueOnFail()) {
 					returnData.push({
-						json: {
-							error: error.message,
-						},
+						json: this.getNode().typeVersion >= 2 ? continuedError(error) : { error: error.message },
 					});
 					continue;
 				}

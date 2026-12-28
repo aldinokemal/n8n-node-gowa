@@ -48,7 +48,7 @@ export const messageProperties: INodeProperties[] = [
 			displayName: 'Selected Options', type: 'json', required: true, default: '',
 			displayOptions: { show: { '@version': [2] } },
 			placeholder: '["Sushi"]',
-			description: 'JSON array of exact option names. Use [] to withdraw a vote.',
+			description: 'JSON array of exact option names. Use [] to withdraw a vote. Channel polls do not support voting.',
 		},
 	}),
 	{
@@ -88,7 +88,7 @@ export const messageProperties: INodeProperties[] = [
 			},
 		},
 		default: '👍',
-		description: 'Emoji reaction to add',
+		description: 'Enter an emoji to react or leave empty to remove your reaction. On GOWA v10.11.0, use a message ID from the latest 100 channel posts.',
 	},
 	{
 		displayName: 'New Message',
